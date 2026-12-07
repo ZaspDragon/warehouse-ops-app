@@ -22,7 +22,7 @@ main{max-width:1420px;margin:24px auto;padding:0 16px}.controls{display:flex;gap
 <button id="export" class="hidden">Export CSV</button><button id="clearWeek" class="hidden">Remove Selected Week</button>
 </div><p class="hint">Production % = pulling % + checking %. Checking goal: 125/day (625/week). Pulling goal remains editable.</p></section>
 <div class="metric-grid hidden"><div id="weeks"></div><div id="people"></div><div id="total"></div><div id="avg"></div></div>
-<section class="card"><h2>Employee Production &amp; Accuracy</h2><p class="hint">Select a week to enter pull errors. Accuracy = (pulled lines − pull errors) ÷ pulled lines × 100. Production includes both pulled and checked lines; daily averages use five workdays. Accuracy remains pull-only.</p><div class="table-wrap"><table><thead><tr><th>Employee</th><th>Pulled / Week</th><th>Checked / Week</th><th>Pull %</th><th>Check %</th><th>Total Production %</th><th>Pull Errors</th><th>Accuracy</th></tr></thead><tbody id="body"><tr><td colspan="8">Upload a weekly report to begin.</td></tr></tbody></table></div></section>
+<section class="card"><h2>Employee Production &amp; Accuracy</h2><p class="hint">Select a week to enter pull errors. Accuracy = (pulled lines − pull errors) ÷ pulled lines × 100. Production includes both pulled and checked lines; daily averages use five workdays. Accuracy remains pull-only.</p><div class="table-wrap"><table><thead><tr><th>Employee</th><th>Pulled / Week</th><th>Pulled / Day</th><th>Checked / Week</th><th>Checked / Day</th><th>Pull %</th><th>Check Performance %</th><th>Total Production %</th><th>Pull Errors</th><th>Accuracy</th></tr></thead><tbody id="body"><tr><td colspan="10">Upload a weekly report to begin.</td></tr></tbody></table></div></section>
 </div></main>
 <script>
 (function(){
@@ -84,7 +84,7 @@ el("people").textContent=shown.length;
 combined=shown.reduce(function(s,p){return s+p.net},0);
 el("total").textContent=fixed(combined);
 el("avg").textContent=fixed(shown.length?shown.reduce(function(s,p){return s+p.weeklyNet},0)/shown.length:0);
-el("body").innerHTML=shown.length?shown.map(function(p,index){return "<tr><td>"+escapeHTML(p.name)+"</td><td>"+fixed(p.weeklyPulled)+"</td><td>"+fixed(p.weeklyChecked)+"</td><td>"+(p.pullProductionPct===null?"—":fixed(p.pullProductionPct)+"%")+"</td><td>"+fixed(p.checkProductionPct)+"%</td><td><strong>"+(p.productionPct===null?"—":fixed(p.productionPct)+"%")+"</strong></td><td>"+pullErrorCell(p,index)+"</td><td><strong>"+(p.accuracy===null?"—":fixed(p.accuracy)+"%")+"</strong></td></tr>"}).join(""):'<tr><td colspan="8">No matching employee reports.</td></tr>';
+el("body").innerHTML=shown.length?shown.map(function(p,index){return "<tr><td>"+escapeHTML(p.name)+"</td><td>"+fixed(p.weeklyPulled)+"</td><td>"+fixed(p.dailyPulled)+"</td><td>"+fixed(p.weeklyChecked)+"</td><td>"+fixed(p.dailyChecked)+"</td><td>"+(p.pullProductionPct===null?"—":fixed(p.pullProductionPct)+"%")+"</td><td>"+fixed(p.checkProductionPct)+"%</td><td><strong>"+(p.productionPct===null?"—":fixed(p.productionPct)+"%")+"</strong></td><td>"+pullErrorCell(p,index)+"</td><td><strong>"+(p.accuracy===null?"—":fixed(p.accuracy)+"%")+"</strong></td></tr>"}).join(""):'<tr><td colspan="10">No matching employee reports.</td></tr>';
 }
 el("body").addEventListener("change",function(event){
   var input=event.target;
