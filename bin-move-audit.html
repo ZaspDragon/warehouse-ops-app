@@ -18,14 +18,14 @@ main{max-width:1450px;margin:18px auto;padding:0 14px}.panel{border:1px solid #d
 <header class="topbar"><div><h1>WarehouseOS</h1><p>Bin Move Audit · 15 Moves Per Driver</p></div><div class="top-actions"><a href="./" style="color:white">Back to Warehouse Ops</a><span id="userBadge">Checking login…</span></div></header>
 <main><section id="loginNotice" class="panel hidden"><h2>Sign in required</h2><p>Sign in to Warehouse Ops to open the bin-move audit.</p><a href="./">Sign in</a></section>
 <div id="app" class="hidden">
-<section class="panel no-print"><h2>Bin Move Audit Master Sheet</h2><p class="muted">Upload the <b>Bin Transfer Productivity Detail</b> report. This follows your Excel master audit tabs: Dawitt uses the first 15 report moves; Kristopher, Dury, Haven and Dustin use 15 randomly selected moves sorted by TO BIN. Check each line as GOOD or BAD and document errors. Your audit draft is saved in this browser under your login; it is not posted to Firestore.</p>
+<section class="panel no-print"><h2>Bin Move Audit Master Sheet</h2><p class="muted">Upload the <b>Bin Transfer Productivity Detail</b> report. This follows your Excel master audit tabs: Dawitt uses the first 15 report moves; all other employees use up to 15 randomly selected moves sorted by TO BIN. Employees in the uploaded report are automatically included. Check each line as GOOD or BAD and document errors. Your audit draft is saved in this browser under your login; it is not posted to Firestore.</p>
 <div class="controls">
 <label>Report Excel (.xlsx / .xls / .xlsm)<input id="file" type="file" accept=".xlsx,.xls,.xlsm,.csv"></label>
 <label>Audit date<input id="date" type="date"></label>
 <label>Auditor initials<input id="auditor" placeholder="Your initials"></label>
 <label>Default Shift<select id="shift"><option value="">Unassigned</option><option>1st Shift</option><option>2nd Shift</option><option>3rd Shift</option><option>Weekend</option></select></label><input id="count" type="hidden" value="15">
 </div>
-<div class="controls"><label>Add Driver<input id="newDriverName" maxlength="90" placeholder="Driver full name"></label><label>Driver Shift<select id="newDriverShift"><option value="">Unassigned</option><option>1st Shift</option><option>2nd Shift</option><option>3rd Shift</option><option>Weekend</option></select></label><button type="button" id="addDriver">+ Add Driver</button></div><div class="controls"><label>Selected Driver's Shift<select id="driverShift"><option value="">Unassigned</option><option>1st Shift</option><option>2nd Shift</option><option>3rd Shift</option><option>Weekend</option></select></label><button type="button" id="removeDriver">Remove Selected Driver</button></div><p class="muted">Add a driver to create an audit tab. Names must match the report Employee field to import moves.</p>
+<div class="controls"><label>Add Driver<input id="newDriverName" maxlength="90" placeholder="Driver full name"></label><label>Driver Shift<select id="newDriverShift"><option value="">Unassigned</option><option>1st Shift</option><option>2nd Shift</option><option>3rd Shift</option><option>Weekend</option></select></label><button type="button" id="addDriver">+ Add Driver</button></div><div class="controls"><label>Selected Driver's Shift<select id="driverShift"><option value="">Unassigned</option><option>1st Shift</option><option>2nd Shift</option><option>3rd Shift</option><option>Weekend</option></select></label><button type="button" id="removeDriver">Remove Selected Driver</button></div><p class="muted">Add a driver to create an audit tab. All employees found in the report are automatically added to the audit roster, including Kyle. You can also add a driver manually.</p>
 <div class="actions"><button type="button" class="primary" id="import">CHOOSE BIN MOVE DETAIL FILE / Refresh</button><button type="button" id="export">Download Audited Excel</button><button type="button" id="print">Print Driver Audit</button><button type="button" id="clear">Clear Saved Audit</button></div>
 <p id="status" class="status" role="status">Choose your bin-transfer detail report to begin.</p></section>
 <section class="panel" id="summaryPanel"><h2>Audit Summary</h2><div class="summary"><div><strong id="total">0</strong>Moves loaded</div><div><strong id="good">0</strong>GOOD</div><div><strong id="bad">0</strong>BAD</div><div><strong id="pending">0</strong>Not checked</div><div><strong id="accuracy">—</strong>Accuracy (reviewed)</div></div></section>
@@ -36,7 +36,7 @@ main{max-width:1450px;margin:18px auto;padding:0 14px}.panel{border:1px solid #d
 const config={apiKey:"AIzaSyAAJgxXqBqKgvWnNIIBaG72iwiZ3PFykoU",authDomain:"put-away-log-cw.firebaseapp.com",projectId:"put-away-log-cw",storageBucket:"put-away-log-cw.firebasestorage.app",messagingSenderId:"23183103971",appId:"1:23183103971:web:75f097b4270cd38874f2d6"};
 if(!firebase.apps.length)firebase.initializeApp(config);
 const $=id=>document.getElementById(id);
-let current=null,audits={},storageKey="",driverNames=[],driverShifts={};
+let current=null,audits={},storageKey="",driverNames=[],driverShifts={},lastMoves=[];
 const defaultDrivers=["Dawitt Mengesha","Kristopher Mintier","Dury Anderson","Haven Payne","Dustin Ward"];
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm=x=>String(x??"").trim().toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -48,8 +48,8 @@ function roster(){return driverNames}
 function addDriver(){
  const name=$("newDriverName").value.trim().replace(/\s+/g," ");
  if(!name||driverNames.some(n=>norm(n)===norm(name))){message("Enter a unique driver name.",true);return;}
- driverNames.push(name);audits[name]=[];driverShifts[name]=$("newDriverShift").value||$("shift").value||"";
- $("newDriverName").value="";save();render();$("driver").value=name;render();message("Added "+name+". Upload a transfer detail report to load their moves.");
+ driverNames.push(name);audits[name]=selectRandom(lastMoves.filter(r=>norm(r.employee)===norm(name)),15);driverShifts[name]=$("newDriverShift").value||$("shift").value||"";
+ $("newDriverName").value="";save();render();$("driver").value=name;render();message("Added "+name+". "+(audits[name].length?audits[name].length+" moves loaded.":"Upload a transfer detail report to load their moves."));
 }
 function removeDriver(){
  const name=$("driver").value;if(!name)return;
@@ -103,9 +103,9 @@ function selectRandom(rows,limit){
  }
  return shuffled.slice(0,limit).sort((a,b)=>String(a.to).localeCompare(String(b.to),undefined,{numeric:true}));
 }
-function filteredMoves(raw) {
- const result={};
- for(const driver of roster()){
+function filteredMoves(raw,names=roster()) {
+ const result=Object.create(null);
+ for(const driver of names){
    const moves=raw.filter(r=>norm(r.employee)===norm(driver));
    result[driver]=driver==="Dawitt Mengesha"?moves.slice(0,15):selectRandom(moves,15);
  }
@@ -130,10 +130,15 @@ function render(){
 async function runImport(){
  const file=$("file").files?.[0];if(!file)return message("Select your Bin Transfer Productivity Detail Excel file first.",true);
  try{
-  const moves=parseWorkbook(await file.arrayBuffer()),newAudits=filteredMoves(moves);
+  const moves=parseWorkbook(await file.arrayBuffer());
+  const nextNames=[...driverNames];
+  const known=new Set(nextNames.map(norm));
+  for(const move of moves){const key=norm(move.employee);if(key&&!known.has(key)){nextNames.push(move.employee);known.add(key);}}
+  const newAudits=filteredMoves(moves,nextNames);
   const count=Object.values(newAudits).reduce((s,a)=>s+a.length,0);
-  if(!count)throw Error("No moves match. Leave the optional driver filter blank to show all report employees.");
+  if(!count)throw Error("No valid employee moves found in the report.");
   if(Object.values(audits).flat().some(x=>x.result)&&!confirm("Replace saved audit results with this new import? Export your existing audit first if needed."))return;
+  driverNames=nextNames;lastMoves=moves;for(const name of driverNames){if(!Object.hasOwn(driverShifts,name))driverShifts[name]=$("shift").value||"";}
   audits=newAudits;save();render();message("Imported "+count+" real bin moves from "+file.name+". Review each driver's 15 lines, mark GOOD/BAD and add notes. No report was uploaded to the cloud.");
  }catch(e){message("Import failed: "+e.message,true);}
 }
@@ -166,7 +171,7 @@ $("print").addEventListener("click",()=>window.print());
 $("clear").addEventListener("click",()=>{if(!confirm("Clear the audit saved in this browser?"))return;audits={};save();render();message("Browser audit cleared.");});
 $("date").value=now();
 firebase.auth().onAuthStateChanged(user=>{
- current=user;$("userBadge").textContent=user?.email||"Signed out";
+ current=user;lastMoves=[];$("userBadge").textContent=user?.email||"Signed out";
  $("loginNotice").classList.toggle("hidden",Boolean(user));$("app").classList.toggle("hidden",!user);
  if(!user)return;
  storageKey="warehouseos_bin_move_audit_v1_"+user.uid;
