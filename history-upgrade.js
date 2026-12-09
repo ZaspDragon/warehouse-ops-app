@@ -497,6 +497,48 @@
       : "No Put Away rows match these filters.";
   }
 
+  function renderEmployeeHistoryTotals(rows, start, end) {
+    const summary = document.getElementById("itemHistoryPutawaySummary");
+    if (!summary) return;
+    let panel = document.getElementById("itemHistoryEmployeeTotals");
+    if (!panel) {
+      panel = document.createElement("section");
+      panel.id = "itemHistoryEmployeeTotals";
+      panel.className = "card";
+      panel.innerHTML = '<h3>Putaways by Employee</h3><p class="hint" data-scope aria-live="polite"></p><div class="table-wrap small"><table><thead><tr><th>Employee</th><th>Completed Putaways</th><th>Total Units</th><th>Days Active</th></tr></thead><tbody></tbody><tfoot><tr><th>Team Total</th><th data-lines></th><th data-units></th><th></th></tr></tfoot></table></div>';
+      summary.before(panel);
+    }
+    const groups = new Map();
+    for (const row of rows) {
+      const name = String(row.worker || "").trim() || "Unassigned";
+      const key = name.toLowerCase();
+      if (!groups.has(key)) groups.set(key, {name, lines: 0, units: 0, days: new Set()});
+      const entry = groups.get(key);
+      entry.lines++;
+      const qty = Number(row.qty);
+      if (Number.isFinite(qty)) entry.units += qty;
+      const date = localDateKey(row.date || row.createdAt);
+      if (date) entry.days.add(date);
+    }
+    const sorted = [...groups.values()].sort((a,b) => b.lines-a.lines || a.name.localeCompare(b.name));
+    panel.querySelector("[data-scope]").textContent = (start || "Earliest") + " through " + (end || "Latest") + " · All workers · Date filters only";
+    const body = panel.querySelector("tbody");
+    body.replaceChildren();
+    for (const entry of sorted) {
+      const tr = body.insertRow();
+      for (const value of [entry.name, entry.lines, entry.units, entry.days.size]) {
+        tr.insertCell().textContent = typeof value === "number" ? value.toLocaleString() : value;
+      }
+    }
+    if (!sorted.length) {
+      const cell = body.insertRow().insertCell();
+      cell.colSpan = 4;
+      cell.textContent = "No putaways for the selected dates.";
+    }
+    panel.querySelector("[data-lines]").textContent = rows.length.toLocaleString();
+    panel.querySelector("[data-units]").textContent = sorted.reduce((sum,entry) => sum+entry.units,0).toLocaleString();
+  }
+
   function patchItemHistory() {
     window.renderItemHistory = function safeRenderItemHistory() {
       const body = document.getElementById("itemHistoryBody");
@@ -517,6 +559,11 @@
         return true;
       });
       renderItemHistoryPutawaySummary(app.itemHistoryRows, {worker, start, end, item});
+      renderEmployeeHistoryTotals(itemHistoryRows().filter(row => {
+        const date = localDateKey(row.date || row.createdAt);
+        return (!start || (date && date >= start)) && (!end || (date && date <= end))
+          && normalizeProcessValue(row.process) === "putaway";
+      }), start, end);
       body.innerHTML = "";
       if (!app.itemHistoryRows.length) {
         body.insertAdjacentHTML("beforeend", `<tr><td colspan="9">No item activity found.</td></tr>`);
@@ -632,6 +679,9 @@
       } finally {
         searchButton.disabled = false;
       }
+    });
+    ["itemHistoryStart", "itemHistoryEnd"].forEach(id => {
+      document.getElementById(id)?.addEventListener("change", () => window.renderItemHistory?.());
     });
     ["itemHistorySearch", "itemHistoryWorker", "itemHistoryStart", "itemHistoryEnd"].forEach((id) => {
       document.getElementById(id)?.addEventListener("keydown", (event) => {
