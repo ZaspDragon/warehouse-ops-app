@@ -685,7 +685,10 @@
           <h2 id="putawayDailyModalTitle">Putaway Lines</h2>
           <p id="putawayDailyModalSummary" class="hint"></p>
         </div>
-        <button id="closePutawayDailyModalBtn">Close</button>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button id="printPutawayDailyModalBtn" type="button" class="primary">Print</button>
+          <button id="closePutawayDailyModalBtn">Close</button>
+        </div>
       </div>
 
       <div class="table-wrap small history-table-wrap">
@@ -794,7 +797,35 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=20261123-putaway-batch-save-time"></script>
+  <script>
+(function () {
+  const modal = document.getElementById('putawayDailyModal');
+  const button = document.getElementById('printPutawayDailyModalBtn');
+  const title = document.getElementById('putawayDailyModalTitle');
+  const sync = () => { button.hidden = !title.textContent.startsWith('View '); };
+  new MutationObserver(sync).observe(title, {childList:true, characterData:true, subtree:true});
+  sync();
+  button.addEventListener('click', function () {
+    if (!title.textContent.startsWith('View ')) return;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) { alert('Please allow pop-ups to print this report.'); return; }
+    const doc = printWindow.document;
+    doc.open();
+    doc.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Putaway Lines Report</title><style>@page{size:landscape;margin:12mm}body{font:11px Arial,sans-serif;color:#111;margin:0}h1{font-size:20px;margin:0 0 6px}p{font-size:13px;margin:0 0 16px}table{width:100%;border-collapse:collapse;table-layout:auto}thead{display:table-header-group}th,td{border:1px solid #aaa;padding:6px;text-align:left;overflow-wrap:anywhere}th{background:#eee}tr{break-inside:avoid;page-break-inside:avoid}.downtime-flag td{font-weight:bold}.downtime-label{display:block;font-size:10px}.row-actions{display:none} .gap-badge.alert{color:#900}</style></head><body></body></html>');
+    doc.close();
+    const heading = doc.createElement('h1');
+    heading.textContent = title.textContent;
+    const summary = doc.createElement('p');
+    summary.textContent = document.getElementById('putawayDailyModalSummary').textContent;
+    const table = doc.importNode(modal.querySelector('table'), true);
+    table.querySelectorAll('button,.row-actions').forEach(el => el.remove());
+    doc.body.append(heading, summary, table);
+    printWindow.focus();
+    printWindow.print();
+  });
+})();
+</script>
+<script src="app.js?v=20261123-putaway-batch-save-time"></script>
   <script src="putaway-audit.js?v=20260922-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script src="camera-batch-putaway.js?v=20261120-5"></script>
