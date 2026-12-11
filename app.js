@@ -3640,6 +3640,12 @@ function buildItemHistoryRows() {
     .sort((a, b) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date)));
 }
 
+function formatItemHistoryTimeET(value) {
+  if (!value || (typeof value === "string" && !/T\d{2}:\d{2}|\s\d{1,2}:\d{2}/.test(value))) return "";
+  const date = typeof value.toDate === "function" ? value.toDate() : new Date(value);
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York",hour:"numeric",minute:"2-digit"}).format(date) : "";
+}
+
 function renderItemHistory() {
   const body = $("itemHistoryBody");
   if (!body) return;
@@ -3689,7 +3695,7 @@ function renderItemHistory() {
   body.innerHTML = "";
 
   if (!state.itemHistoryRows.length) {
-    body.insertAdjacentHTML("beforeend", `<tr><td colspan="9">No item activity found.</td></tr>`);
+    body.insertAdjacentHTML("beforeend", `<tr><td colspan="10">No item activity found.</td></tr>`);
     return;
   }
 
@@ -3699,6 +3705,7 @@ function renderItemHistory() {
       `
       <tr>
         <td>${escapeHtml(row.date || "")}</td>
+        <td>${escapeHtml(formatItemHistoryTimeET(row.createdAt) || "—")}</td>
         <td>${escapeHtml(row.process || "")}</td>
         <td>${escapeHtml(row.worker || "")}</td>
         <td>${escapeHtml(row.item || "")}</td>
@@ -3716,7 +3723,7 @@ function renderItemHistory() {
 function exportItemHistory() {
   if (!state.itemHistoryRows.length) renderItemHistory();
   if (!state.itemHistoryRows.length) return toast("No item history to export.");
-  downloadCsv(state.itemHistoryRows, `item-history-${new Date().toISOString().slice(0, 10)}.csv`);
+  downloadCsv(state.itemHistoryRows.map(row => ({...row, timeET: formatItemHistoryTimeET(row.createdAt)})), `item-history-${new Date().toISOString().slice(0, 10)}.csv`);
 }
 
 function processLabel(type) {
