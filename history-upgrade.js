@@ -539,6 +539,14 @@
     panel.querySelector("[data-units]").textContent = sorted.reduce((sum,entry) => sum+entry.units,0).toLocaleString();
   }
 
+  function itemHistoryTime(value) {
+    if (!value) return "";
+    if (typeof value === "string" && !/T\d{2}:\d{2}|\s\d{1,2}:\d{2}/.test(value)) return "";
+    const date = typeof value.toDate === "function" ? value.toDate() : new Date(value);
+    if (!Number.isFinite(date.getTime())) return "";
+    return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(date);
+  }
+
   function patchItemHistory() {
     window.renderItemHistory = function safeRenderItemHistory() {
       const body = document.getElementById("itemHistoryBody");
@@ -558,6 +566,7 @@
         if (end && (!date || date > end)) return false;
         return true;
       });
+      app.itemHistoryRows = app.itemHistoryRows.map(row => ({ ...row, timeET: itemHistoryTime(row.createdAt) }));
       renderItemHistoryPutawaySummary(app.itemHistoryRows, {worker, start, end, item});
       renderEmployeeHistoryTotals(itemHistoryRows().filter(row => {
         const date = localDateKey(row.date || row.createdAt);
@@ -566,12 +575,13 @@
       }), start, end);
       body.innerHTML = "";
       if (!app.itemHistoryRows.length) {
-        body.insertAdjacentHTML("beforeend", `<tr><td colspan="9">No item activity found.</td></tr>`);
+        body.insertAdjacentHTML("beforeend", `<tr><td colspan="10">No item activity found.</td></tr>`);
         return;
       }
       app.itemHistoryRows.forEach((row) => {
         body.insertAdjacentHTML("beforeend", `<tr>
           <td>${escapeHtml(localDateKey(row.date || row.createdAt))}</td>
+          <td>${escapeHtml(itemHistoryTime(row.createdAt) || "—")}</td>
           <td>${escapeHtml(row.process || "")}</td>
           <td>${escapeHtml(row.worker || "")}</td>
           <td>${escapeHtml(row.item || "")}</td>
