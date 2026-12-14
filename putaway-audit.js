@@ -313,7 +313,11 @@
     button.id = "putawayAuditNavBtn";
     button.textContent = "Putaway Audit";
     const historyButton = tabs.querySelector('[data-tab="history"]');
-    tabs.insertBefore(button, historyButton || null);
+    const receiving = tabs.querySelector("#receivingMenu .nav-dropdown");
+    button.classList.add("nav-entry");
+    if (receiving) receiving.appendChild(button);
+    else if (historyButton) historyButton.before(button);
+    else tabs.appendChild(button);
 
     const panel = document.createElement("section");
     panel.id = "putawayAuditTab";

@@ -17,7 +17,7 @@
     /* 2026-11-20 navigation repair: override legacy desktop sidebar grid.
        Keep exactly four top-level category buttons on desktop; dropdown content
        is hidden unless its own details is open. */
-    @media (min-width:901px) {
+    @media (min-width:768px) {
       #appPanel:not(.hidden) {
         display:grid!important;
         grid-template-columns:minmax(0,1fr)!important;
@@ -80,7 +80,7 @@
        Explicitly hide closed details: author display:flex overrides UA details hiding. */
     #appPanel .tabs .nav-group:not([open]) > .nav-dropdown {display:none!important;}
     #appPanel .tabs .nav-group[open] > .nav-dropdown {display:flex;}
-    @media (max-width:900px) {
+    @media (max-width:767px) {
       /* Accordion, not a floating overlay: expanded links push the next menu down. */
       #appPanel nav.tabs {display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;align-items:stretch!important;gap:7px!important;overflow-x:visible!important;}
       #appPanel nav.tabs .nav-group {display:block!important;position:relative;flex:none!important;width:100%!important;min-width:0!important;}
@@ -118,6 +118,28 @@
     window.auth = firebase.auth();
     window.db = firebase.firestore();
   </script>
+<style>
+    @media (max-width:767px) {
+      #appPanel nav.tabs {
+        position:fixed!important; inset:0 auto auto 0; z-index:60!important;
+        box-sizing:border-box; width:min(86vw,320px); height:100vh; height:100dvh;
+        overflow:hidden auto!important; overscroll-behavior:contain;
+        padding:16px 12px calc(24px + env(safe-area-inset-bottom));
+        visibility:hidden;
+      }
+      body.nav-open #appPanel nav.tabs {visibility:visible;transform:none}
+      body.nav-open {overflow:hidden}
+      #appPanel nav.tabs .nav-entry {white-space:normal;min-height:44px}
+      #appPanel nav.tabs .nav-group > summary {min-height:44px}
+      .topbar,.topbar > * {min-width:0;max-width:100%;overflow-wrap:anywhere}
+    }
+    @media (min-width:768px) and (max-width:1023px) {
+      #appPanel nav.tabs .nav-entry {min-height:44px;font-size:15px;justify-content:flex-start}
+      #appPanel nav.tabs summary {min-height:44px}
+      #appPanel nav.tabs .nav-group:last-child .nav-dropdown {right:0;left:auto}
+    }
+    body.receiver-temp-mode #appPanel nav.tabs {display:none!important}
+  </style>
 </head>
 
 <body>
@@ -238,6 +260,13 @@
         (() => {
           const nav = document.querySelector('#appPanel nav.tabs');
           if (!nav) return;
+          const phone = matchMedia('(max-width:767px)');
+          const dismiss = () => {
+            if (document.body.classList.contains('nav-open')) document.getElementById('navScrim')?.click();
+          };
+          phone.addEventListener('change', dismiss);
+          document.addEventListener('keydown', e => { if (e.key === 'Escape') dismiss(); });
+          nav.addEventListener('click', e => { if (e.target.closest('a.nav-entry')) dismiss(); });
           const groups = [...nav.querySelectorAll('details.nav-group')];
           groups.forEach(group => group.addEventListener('toggle', () => {
             if (group.open) groups.forEach(other => { if (other !== group) other.open = false; });
@@ -827,7 +856,7 @@
 })();
 </script>
 <script src="app.js?v=20261211-item-history-time"></script>
-  <script src="putaway-audit.js?v=20260922-8"></script>
+  <script src="putaway-audit.js?v=20261214-nav"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script src="camera-batch-putaway.js?v=20261120-5"></script>
 
