@@ -7,6 +7,25 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
 main{max-width:1420px;margin:24px auto;padding:0 16px}.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.controls label{display:flex;flex-direction:column;gap:5px;min-width:160px;flex:1}.controls input,.controls select{min-height:40px;padding:8px;border:1px solid #cbd5e1;border-radius:8px}.metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}.metric{background:#fff;border:1px solid #dbe1e9;border-radius:12px;padding:16px}.metric strong{display:block;font-size:1.7rem}.metric span,.hint{color:#526477}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}td input[type=number]{width:100px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}th,td{padding:10px;border-bottom:1px solid #e2e8f0;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}thead{background:#eef3f9}button,.link{cursor:pointer}.error{color:#b42318}.success{color:#027a48}.hidden{display:none!important}.topbar a{color:white} .card{margin-bottom:18px}.actions{display:flex;gap:12px;flex-wrap:wrap}
+ 
+.print-only{display:none}
+@media print{
+ @page{size:landscape;margin:10mm}
+ html,body{background:#fff!important;color:#000!important;min-width:0!important}
+ body>header,main>section,#app>section:not(#productionReport),#app>.metric-grid,#productionReport>.hint,#printProduction{display:none!important}
+ main{max-width:none!important;width:100%!important;margin:0!important;padding:0!important}
+ #productionReport{display:block!important;border:0!important;box-shadow:none!important;margin:0!important;padding:0!important;background:#fff!important}
+ #productionReport .print-only{display:block!important}
+ #productionReport .table-wrap{overflow:visible!important;max-height:none!important}
+ #productionReport table{width:100%!important;min-width:0!important;table-layout:auto;font-size:9pt;color:#000}
+ #productionReport th,#productionReport td{white-space:normal!important;padding:5px 4px!important;border:1px solid #aaa!important;position:static!important}
+ #productionReport thead{display:table-header-group;background:#eee!important}
+ #productionReport tr{break-inside:avoid;page-break-inside:avoid}
+ #productionReport td input{display:none!important}
+ #productionReport td .print-only{display:inline!important}
+ #productionReport h2{font-size:17pt;margin:0 0 5pt}
+ #printContext{font-size:10pt;margin:0 0 10pt;white-space:pre-line}
+}
 </style></head><body>
 <header class="topbar"><div><h1>WarehouseOS</h1><p>Transfer Productivity — Weekly Performance</p></div><div class="top-actions"><a href="./">← Back to WarehouseOS</a><span id="userBadge">Checking login…</span></div></header>
 <main><section id="loginNotice" class="card hidden"><h2>Sign in required</h2><p>Log in through WarehouseOS to use this report.</p><a href="./">Open login</a></section>
@@ -23,7 +42,7 @@ main{max-width:1420px;margin:24px auto;padding:0 16px}.controls{display:flex;gap
 <button id="export" class="hidden">Export CSV</button><button id="clearWeek" class="hidden">Remove Selected Week</button>
 </div><p class="hint">Production % = pulling % + checking %. Both daily goals are editable. Period totals are shown alongside daily averages.</p></section>
 <div class="metric-grid hidden"><div id="weeks"></div><div id="people"></div><div id="total"></div><div id="avg"></div></div>
-<section class="card"><h2>Employee Production &amp; Accuracy</h2><p class="hint">Select a week to enter pull errors, or enter actual daily records above. Accuracy = (pulled lines − pull errors) ÷ pulled lines × 100. Production includes both pulled and checked lines; daily averages use recorded workdays (five for weekly reports). Accuracy remains pull-only.</p><div class="table-wrap"><table><thead><tr><th>Employee</th><th>Pulled / Period</th><th>Pulled / Day</th><th>Checked / Period</th><th>Checked / Day</th><th>Pull %</th><th>Check Performance %</th><th>Total Production %</th><th>Pull Errors</th><th>Accuracy</th></tr></thead><tbody id="body"><tr><td colspan="10">Upload a weekly report to begin.</td></tr></tbody></table></div></section>
+<section class="card" id="productionReport"><h2>Employee Production &amp; Accuracy</h2><button type="button" class="primary" id="printProduction">Print Production Report</button><p class="print-only" id="printContext"></p><p class="hint">Select a week to enter pull errors, or enter actual daily records above. Accuracy = (pulled lines − pull errors) ÷ pulled lines × 100. Production includes both pulled and checked lines; daily averages use recorded workdays (five for weekly reports). Accuracy remains pull-only.</p><div class="table-wrap"><table><thead><tr><th>Employee</th><th>Pulled / Period</th><th>Pulled / Day</th><th>Checked / Period</th><th>Checked / Day</th><th>Pull %</th><th>Check Performance %</th><th>Total Production %</th><th>Pull Errors</th><th>Accuracy</th></tr></thead><tbody id="body"><tr><td colspan="10">Upload a weekly report to begin.</td></tr></tbody></table></div></section>
 </div></main>
 <script>
 (function(){
@@ -63,7 +82,7 @@ function populate(){var prev=el("week").value;el("week").innerHTML='<option valu
 function employeeKey(name){return name.toLowerCase().replace(/\s+/g," ").trim()}
 function pullErrorCell(p,index){
   if(el("period").value!=="weekly"||el("week").value==="all")return p.pullErrors===null?"—":String(p.pullErrors);
-  return '<input type="number" min="0" step="1" max="'+p.pulled+'" aria-label="Pull errors" data-error-index="'+index+'" value="'+(p.pullErrors===null?"":p.pullErrors)+'" placeholder="Enter errors">';
+  return '<span class="print-only">'+(p.pullErrors===null?"—":String(p.pullErrors))+'</span><input type="number" min="0" step="1" max="'+p.pulled+'" aria-label="Pull errors" data-error-index="'+index+'" value="'+(p.pullErrors===null?"":p.pullErrors)+'" placeholder="Enter errors">';
 }
 function selectedIds(){var mode=el("period").value,a=el("from").value,b=el("to").value,keys=Object.keys(reports);if(mode==="weekly"&&el("week").value!=="all"){var w=reports[el("week").value];if(w&&w.start!==w.end)return [el("week").value];if(w){a=w.start;b=w.end;}}if(mode==="daily")b=a;if(mode==="quarter"){var y=Number(el("year").value),q=Number(el("quarter").value);a=y+"-"+String(3*q-2).padStart(2,"0")+"-01";b=y+"-"+String(3*q).padStart(2,"0")+"-"+[31,30,30,31][q-1];}if(mode==="all"||(mode==="weekly"&&el("week").value==="all")){a="0000";b="9999";}var eligible=keys.filter(function(k){var r=reports[k];return r.start>=a&&r.end<=b&&(mode!=="daily"||r.start===r.end)});return eligible.filter(function(k){var r=reports[k];return r.start!==r.end||!eligible.some(function(j){var w=reports[j];return w.start!==w.end&&w.start<=r.start&&w.end>=r.end&&r.rows.every(function(d){return w.rows.some(function(x){return employeeKey(d.name)===employeeKey(x.name)})})})});}
 function calc(){
@@ -115,6 +134,23 @@ el("dailyGoal").addEventListener("input",function(){var n=Number(this.value);if(
 el("dailyCheckGoal").addEventListener("input",function(){var n=Number(this.value);if(Number.isFinite(n)&&n>0){try{localStorage.setItem(key+"-daily-check-goal",String(n))}catch(e){console.warn("Unable to save checking goal",e)}calc()}});
 el("clearWeek").onclick=function(){var id=el("week").value;if(id==="all"){message("Select one week before removing it.",true);return}if(!confirm("Remove the selected locally stored weekly report?"))return;delete reports[id];save();populate();calc();message("Selected week removed.")};
 el("export").onclick=function(){if(!shown.length){message("Nothing to export.",true);return}var data=[["Employee","Weeks","Pulled Per Week","Checked Per Week","Errors Per Week","Pull Errors","Pull Accuracy %","Net Per Week","Net Per Day","Total Net","Pulled Per Day","Daily Pull Goal","Pull Production %","Checked Per Day","Check Production %","Combined Production %"]].concat(shown.map(function(p){return [p.name,p.count,p.weeklyPulled,p.weeklyChecked,p.weeklyErrors,p.pullErrors??"",p.accuracy??"",p.weeklyNet,p.dailyNet,p.net,p.dailyPulled,el("dailyGoal").value||"",p.pullProductionPct===null?"":p.pullProductionPct,p.dailyChecked,p.checkProductionPct,p.productionPct??""]}));var csv=data.map(function(row){return row.map(function(v){var t=String(v);if(/^[=+@\-]/.test(t)&&typeof v==="string")t="'"+t;return '"'+t.replace(/"/g,'""')+'"'}).join(",")}).join("\r\n");var url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="transfer-productivity-"+(el("week").value==="all"?"all-weeks":"selected-week")+".csv";a.click();setTimeout(function(){URL.revokeObjectURL(url)},1000)};
+
+function prepareProductionPrint(){
+ if(!user)return;
+ var ids=selectedIds(), dates=ids.map(function(k){return reports[k]}).filter(Boolean);
+ var starts=dates.map(function(r){return r.start}).sort(),ends=dates.map(function(r){return r.end}).sort();
+ var mode=el("period"), week=el("week");
+ var lines=["OH01 | "+mode.options[mode.selectedIndex].text+" production report",
+ "Report dates: "+(dates.length?starts[0]+" to "+ends[ends.length-1]:"No matching reports")+" | "+dates.length+" report(s)",
+ "Employee: "+(el("employee").value.trim()||"All employees")+" | "+shown.length+" employee(s)",
+ "Daily pull goal: "+(el("dailyGoal").value||"Not set")+" | Daily check goal: "+(Number(el("dailyCheckGoal").value)>0?el("dailyCheckGoal").value:"125"),
+ "Printed: "+new Date().toLocaleString()];
+ if(mode.value==="weekly")lines.splice(2,0,"Week filter: "+week.options[week.selectedIndex].text);
+ el("printContext").textContent=lines.join("\n");
+}
+el("printProduction").addEventListener("click",function(){if(user){prepareProductionPrint();window.print()}});
+window.addEventListener("beforeprint",prepareProductionPrint);
+
 firebase.auth().onAuthStateChanged(function(u){user=u;el("userBadge").textContent=u?u.email:"Signed out";el("loginNotice").classList.toggle("hidden",!!u);el("app").classList.toggle("hidden",!u);if(!u)return;key="warehouseos-transfer-productivity-v1-"+u.uid;try{reports=JSON.parse(localStorage.getItem(key)||"{}")}catch(e){reports={};message("Local reports could not be read.",true)}if(!reports["2026-10-12|2026-10-16"]){reports["2026-10-12|2026-10-16"]=includedWeek;try{save()}catch(e){console.warn("Could not cache included report",e)}}try{var savedGoal=localStorage.getItem(key+"-daily-pull-goal");if(savedGoal&&Number(savedGoal)>0)el("dailyGoal").value=savedGoal}catch(e){console.warn("Unable to load goal",e)}el("dailyCheckGoal").value=125;try{var savedCheckGoal=Number(localStorage.getItem(key+"-daily-check-goal"));if(savedCheckGoal>0)el("dailyCheckGoal").value=savedCheckGoal}catch(e){console.warn("Unable to load checking goal",e)}populate();loadNames();el("week").value=Object.keys(reports).sort().reverse()[0]||"all";calc()});
 })();
 </script></body></html>
