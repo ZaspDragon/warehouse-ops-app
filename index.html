@@ -503,7 +503,17 @@
             <button id="movementRefresh" type="button">Refresh Putaway History</button>
           </div>
           <p id="movementStatus" role="status" aria-live="polite"></p>
-          <p class="hint">Counts are lines, not units. The same employee, work date, item, destination bin and quantity match across logs. Separate timed transfers still count. Use the same employee spelling in both sources.</p>
+          <p class="hint">Counts are lines, not units. The same employee, work date, item, destination bin and quantity match across logs. Separate timed transfers still count. First names are matched only if one full name fits; nicknames and shared names can be matched below.</p>
+          <details id="movementAliasSection" hidden style="margin:12px 0">
+            <summary>Match a nickname or choose between employees</summary>
+            <p class="hint">This changes totals in this report only. It doesn't rename saved putaways. Choices are remembered in this browser.</p>
+            <div class="controls" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+              <label>Short name in Putaway History<br><select id="movementAliasName"></select></label>
+              <label>Count under<br><select id="movementAliasTarget"></select></label>
+              <button id="movementAliasSave" type="button">Apply Name Match</button>
+            </div>
+            <p id="movementAliasMessage" role="status" aria-live="polite"></p>
+          </details>
           <div class="table-wrap" style="overflow-x:auto"><table style="width:100%;min-width:520px">
             <thead><tr><th scope="col">Employee</th><th scope="col">Bin Moves</th><th scope="col">Putaways</th><th scope="col">Counted in Both</th><th scope="col">Combined Total</th></tr></thead>
             <tbody id="movementRows"></tbody>
@@ -888,7 +898,7 @@
   <script src="camera-batch-putaway.js?v=20261120-5"></script>
 
   <script src="history-upgrade.js?v=20261211-item-history-time"></script>
-  <script src="inventory-movement-totals.js?v=20261218-history"></script>
+  <script src="inventory-movement-totals.js?v=20261218-names"></script>
   <script src="leaderboard-history-search.js?v=20261113-1"></script>
 <script src="responsive-ui.js?v=20261110-cycle-nav-fix"></script>
 <script>
