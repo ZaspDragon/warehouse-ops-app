@@ -1,0 +1,142 @@
+/* WarehouseOps inventory movement totals. Files and matching stay in this tab. */
+(function(root){
+"use strict";
+const clean=x=>String(x??"").trim().replace(/\s+/g," ");
+const header=x=>clean(x).toLowerCase().replace(/[^a-z0-9]/g,"");
+const person=x=>clean(x).toLowerCase();
+const part=x=>clean(x).toUpperCase().replace(/\s/g,"");
+const isOH01=x=>/^(?:OH01|OH01\s*[-–(])/.test(clean(x).toUpperCase());
+const eastern=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
+function day(x){
+ if(x&&typeof x.toDate==="function")return day(x.toDate());
+ if(x&&typeof x==="object"&&Number.isFinite(x.seconds))return day(new Date(x.seconds*1000));
+ if(x instanceof Date&&Number.isFinite(x.getTime())){const p=Object.fromEntries(eastern.formatToParts(x).map(v=>[v.type,v.value]));return p.year+"-"+p.month+"-"+p.day}
+ if(typeof x==="number"&&x>=20000&&x<=90000)return new Date((Math.floor(x)-25569)*86400000).toISOString().slice(0,10);
+ const t=clean(x);if(/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/i.test(t)){const d=new Date(t);if(Number.isFinite(d.getTime()))return day(d)}
+ const iso=t.match(/^(\d{4})-(\d\d)-(\d\d)(?:$|[ T])/),us=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:$| )/);
+ if(!iso&&!us)return "";const [y,m,d]=iso?iso.slice(1):[us[3],us[1],us[2]],key=y+"-"+m.padStart(2,"0")+"-"+d.padStart(2,"0"),value=new Date(key+"T00:00:00Z");
+ return Number.isFinite(value.getTime())&&value.toISOString().slice(0,10)===key?key:"";
+}
+function qty(x){if(clean(x)==="")return null;const n=Number(clean(x).replace(/,/g,""));return Number.isFinite(n)&&n>0?n:null}
+function timeKey(x){if(typeof x==="number"&&x>=0&&x<1)return new Date(Math.round(x*86400000)).toISOString().slice(11,19);return clean(x)}
+function parseGrid(grid,confirmedDate=""){
+ let cols,index=-1;
+ for(let i=0;i<Math.min(grid.length,60);i++){
+  const row=grid[i].map(header),idx=(...names)=>row.findIndex(h=>names.includes(h));
+  const c={name:idx("employee","employeename","worker"),item:idx("itemxferd","itemnumber","item"),qty:idx("xferqty","quantity","qty","qtyxferd","quantitytransferred","xferquantity"),from:idx("frombin","sourcebin"),bin:idx("tobin","destinationbin"),time:idx("xfertime","transfertime","time"),date:idx("xferdate","transferdate","date","workdate"),site:idx("whse","warehouse","branch","site"),id:idx("transactionid","transferid","moveid")};
+  if(c.name<0||c.item<0||c.bin<0)continue;
+  if(c.name===0&&c.item===2&&c.from===7&&c.bin===9){
+   // Chadwell's merged-cell export has labels offset from row values.
+   cols={name:0,item:1,qty:3,from:5,bin:8,time:13,date:c.date===26?25:-1,site:c.site===29?27:-1,id:-1};
+  }else{if(c.qty<0)continue;cols=c}
+  index=i;break;
+ }
+ if(index<0)throw Error("Upload the Bin Transfer Productivity Detail Excel file with Employee, Item, Quantity and TOBIN columns, not the totals summary.");
+ const moves=[];let skipped=0,other=0,undated=0,siteMissing=0;
+ for(const r of grid.slice(index+1)){
+  const name=clean(r[cols.name]),item=clean(r[cols.item]),bin=clean(r[cols.bin]),amount=qty(r[cols.qty]),site=clean(r[cols.site]);
+  if(!name||/^(?:grand )?totals?\b|^employee$/i.test(name))continue;
+  if(site&&!isOH01(site)){other++;continue}
+  if(!item||!bin||amount===null){skipped++;continue}
+  const rawDate=r[cols.date],date=day(rawDate)||(clean(rawDate)===""?day(confirmedDate):"");
+  if(!date){undated++;continue}
+  if(!site)siteMissing++;
+  const from=clean(r[cols.from]),time=timeKey(r[cols.time]),id=clean(r[cols.id]);
+  moves.push({name,item,bin,qty:amount,date,identity:id?"id:"+id:JSON.stringify([part(from),time])});
+ }
+ if(undated)throw Error(undated+" detail row(s) have no usable transfer date. Use a dated export or confirm the date below if this file covers one day.");
+ if(!moves.length)throw Error("No usable OH01 detail rows found. Check the warehouse, destination, item and quantity.");
+ return {moves,skipped,other,siteMissing};
+}
+function putawayRows(logs){
+ const rows=[];
+ for(const group of logs||[]){
+  if(group.active===false)continue;
+  for(const l of group.lines||[]){
+   if(l.active===false)continue;
+   const site=clean(l.branch||l.site||l.warehouse||group.branch||group.site||group.warehouse);
+   if(site&&!isOH01(site))continue;
+   const date=day(l.workDate||l.submittedDate||group.workDate||group.date||group.submittedDate||l.submittedAt||group.createdAt);
+   const name=clean(l.employeeName||l.worker||group.employeeName||group.employee||group.worker), item=clean(l.itemNumber||l.item),bin=clean(l.location||l.binLocation), amount=qty(l.quantity??l.qty);
+   if(!name||!date)continue;
+   const submitted=l.submittedAt||group.submittedAt||group.createdAt||"";
+   const stamp=submitted&&typeof submitted.toMillis==="function"?submitted.toMillis():submitted&&typeof submitted==="object"&&Number.isFinite(submitted.seconds)?submitted.seconds*1000+(submitted.nanoseconds||0)/1e6:clean(submitted);
+   rows.push({name,item,bin,qty:amount,date,identity:String(stamp)});
+  }
+ }
+ return rows;
+}
+function totals(binRows,putRows,start,end){
+ const groups=new Map(),people=new Map();let incomplete=0,duplicates=0;
+ for(const [source,rows] of [["bin",binRows],["put",putRows]])for(const r of rows){
+  if(r.date<start||r.date>end)continue;
+  const p=person(r.name);
+  if(!people.has(p))people.set(p,{name:r.name,bin:0,put:0,overlap:0,total:0});
+  const complete=Boolean(part(r.item)&&part(r.bin)&&r.qty!==null);
+  if(!complete){incomplete++;people.get(p)[source]++;continue}
+  const key=JSON.stringify([p,r.date,part(r.item),part(r.bin),r.qty]);
+  if(!groups.has(key))groups.set(key,{p,bin:new Set(),put:new Set()});
+  const identities=groups.get(key)[source];
+  if(identities.has(r.identity))duplicates++;
+  identities.add(r.identity);
+ }
+ for(const {p,bin,put} of groups.values()){
+  const row=people.get(p);
+  row.bin+=bin.size;row.put+=put.size;row.overlap+=Math.min(bin.size,put.size);
+ }
+ for(const p of people.values())p.total=p.bin+p.put-p.overlap;
+ return {people:[...people.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name)),incomplete,duplicates};
+}
+const api={day,parseGrid,putawayRows,totals};
+if(typeof module!=="undefined"&&module.exports)module.exports=api;
+if(!root.document)return;
+const doc=root.document,by=id=>doc.getElementById(id),panel=by("inventoryMovementTab");
+if(!panel)return;
+let imported=null,currentFile=null,busy=false,owner=null;
+const app=()=>typeof state!=="undefined"?state:null;
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+by("movementStart").value=by("movementEnd").value=day(new Date());
+function render(){
+ const data=app(),uid=data?.user?.uid||null;
+ if(owner!==uid){if(owner!==null){imported=null;currentFile=null;by("movementFile").value="";by("movementUploadStatus").textContent="Upload a bin-transfer detail report to get combined totals."}owner=uid}
+ if(!uid)return;
+ const start=by("movementStart").value,end=by("movementEnd").value;
+ const report=by("movementRows");
+ if(!start||!end||end<start){report.innerHTML="";by("movementStatus").textContent="Choose a valid date range.";return}
+ const rows=Array.isArray(data.putawayLogs)?data.putawayLogs:[];
+ const t=totals(imported?.moves||[],putawayRows(rows),start,end);
+ const all=t.people.reduce((a,p)=>({bin:a.bin+p.bin,put:a.put+p.put,overlap:a.overlap+p.overlap,total:a.total+p.total}),{bin:0,put:0,overlap:0,total:0});
+ report.innerHTML=t.people.length?t.people.map(p=>"<tr><td>"+esc(p.name)+"</td><td>"+p.bin+"</td><td>"+p.put+"</td><td>"+p.overlap+"</td><td><strong>"+p.total+"</strong></td></tr>").join("")+"<tr><th scope='row'>Team total</th><td>"+all.bin+"</td><td>"+all.put+"</td><td>"+all.overlap+"</td><td><strong>"+all.total+"</strong></td></tr>":"<tr><td colspan='5'>No matching records for these dates.</td></tr>";
+ by("movementStatus").textContent=(imported?"Combined totals":"Putaways only until you upload a report")+". Based on the saved putaway history currently loaded. "+(t.duplicates?t.duplicates+" repeated source row(s) skipped. ":"")+(t.incomplete?t.incomplete+" putaway line(s) missing item/bin/quantity could not be checked for overlap.":"");
+}
+async function load(){
+ if(busy||!app()?.user)return;
+ const uid=app().user.uid,file=by("movementFile").files[0]||currentFile;
+ if(!file){by("movementUploadStatus").textContent="Choose a Bin Transfer Productivity Detail Excel file first.";return}
+ const status=by("movementUploadStatus");
+ if(file.size>15*1024*1024){status.textContent="Choose an Excel file smaller than 15 MB.";return}
+ busy=true;by("movementLoad").disabled=true;status.textContent="Reading detail report…";
+ try{
+  if(!root.XLSX)throw Error("The Excel reader did not load. Refresh this page and try again.");
+  const wb=root.XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
+  const preferred=wb.SheetNames.find(n=>header(n)==="rawreport")||wb.SheetNames.find(n=>header(n).includes("bintransferproductivitydetai"));
+  const names=preferred?[preferred]:wb.SheetNames;
+  let result,last;
+  for(const n of names){try{result=parseGrid(root.XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:"",blankrows:false,raw:true}),by("movementFileDate").value);break}catch(e){last=e}}
+  if(!result)throw last||Error("No readable detail sheet found.");
+  if(app()?.user?.uid!==uid)return;
+  currentFile=file;imported=result;
+  const dates=result.moves.map(r=>r.date).sort();
+  by("movementStart").value=dates[0];by("movementEnd").value=dates.at(-1);
+  status.textContent="Loaded "+result.moves.length+" OH01 detail rows from "+file.name+". "+(result.other?result.other+" other-warehouse row(s) ignored. ":"")+(result.skipped?result.skipped+" incomplete row(s) skipped. ":"")+(result.siteMissing?"Rows without a warehouse label are treated as OH01.":"");
+  render();
+ }catch(e){status.textContent=e.message+(imported?" The previous report is still displayed.":"")}
+ finally{busy=false;by("movementLoad").disabled=false}
+}
+by("movementLoad").addEventListener("click",load);
+by("movementRefresh").addEventListener("click",async()=>{if(app()?.user&&typeof loadHistory==="function")await loadHistory();render()});
+["movementStart","movementEnd"].forEach(id=>by(id).addEventListener("change",render));
+new MutationObserver(render).observe(panel,{attributes:true,attributeFilter:["class"]});
+if(root.auth&&typeof root.auth.onAuthStateChanged==="function")root.auth.onAuthStateChanged(()=>setTimeout(render,0));
+render();
+})(typeof window!=="undefined"?window:{});
