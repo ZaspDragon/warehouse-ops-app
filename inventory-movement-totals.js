@@ -48,20 +48,26 @@ function parseGrid(grid,confirmedDate=""){
  if(!moves.length)throw Error("No usable OH01 detail rows found. Check the warehouse, destination, item and quantity.");
  return {moves,skipped,other,siteMissing};
 }
-function putawayRows(logs,normalize){
+// Resolve dates from the saved, unmodified line. The shared history normalizer
+// can fill a missing line date from the parent (and hide its original timestamp).
+function putawayRows(logs){
  const rows=[];
- for(const raw of logs||[]){
-  if(raw.active===false)continue;
-  const group=normalize?normalize(raw):raw;
-  const records=Array.isArray(group.lines)&&group.lines.length?group.lines:(group.itemNumber||group.item||group.sku)?[group]:[];
+ for(const group of logs||[]){
+  if(!group||group.active===false)continue;
+  const nested=Array.isArray(group.lines)&&group.lines.length>0;
+  const records=nested?group.lines:(group.itemNumber||group.item||group.sku)?[group]:[];
   for(const l of records){
-   if(l.active===false)continue;
+   if(!l||l.active===false)continue;
    const site=clean(l.branch||l.site||l.warehouse||group.branch||group.site||group.warehouse);
    if(site&&!isOH01(site))continue;
-   const date=[l.workDate,l.submittedDate,group.workDate,group.date,group.submittedDate,group.completedDate,l.completedDate,l.submittedAt,l.createdAt,group.submittedAt,group.createdAt].map(day).find(Boolean);
-   const name=clean(l.employeeName||l.worker||group.employeeName||group.employee||group.worker), item=clean(l.itemNumber||l.item||l.sku),bin=clean(l.binLocation||l.location||l.bin||l.slot), amount=qty(l.quantity??l.qty);
-   if(!name||!date)continue;
-   const submitted=l.submittedAt||group.submittedAt||group.createdAt||"";
+   // Daily production is when the line was actually submitted in Ohio.
+   // Never let a parent date override a line's timestamp or own date.
+   const date=[l.submittedAt,l.createdAt,l.timestamp,l.workDate,l.submittedDate,l.completedDate,l.date,
+    group.createdAt,group.workDate,group.date,group.completedDate,group.submittedDate,group.submittedAt].map(day).find(Boolean);
+   if(!date)continue;
+   const name=clean(l.employeeName||l.worker||l.employee||group.employeeName||group.employee||group.worker)||"Unknown";
+   const item=clean(l.itemNumber||l.item||l.sku),bin=clean(l.binLocation||l.location||l.bin||l.slot),amount=qty(l.quantity??l.qty);
+   const submitted=l.submittedAt||l.createdAt||l.timestamp||group.submittedAt||group.createdAt||"";
    const stamp=submitted&&typeof submitted.toMillis==="function"?submitted.toMillis():submitted&&typeof submitted==="object"&&Number.isFinite(submitted.seconds)?submitted.seconds*1000+(submitted.nanoseconds||0)/1e6:clean(submitted);
    rows.push({name,item,bin,qty:amount,date,identity:String(stamp)});
   }
@@ -98,7 +104,7 @@ function totals(binRows,putRows,start,end,options={}){
  const used=new Set();
  const groups=new Map(),people=new Map();let incomplete=0,duplicates=0;
  for(const [source,rows] of [["bin",binRows],["put",putRows]])for(const r of rows){
-  if(r.date<start||r.date>end)continue;
+  if(!r.date||r.date<start||r.date>end)continue;
   const short=person(r.name),match=source==="put"?links.lookup.get(short)?.target:"";
   if(match)used.add(short);
   const p=person(match||r.name);
@@ -141,14 +147,15 @@ function render(){
  const report=by("movementRows");
  if(!start||!end||end<start){report.innerHTML="";by("movementStatus").textContent="Choose a valid date range.";return}
  const rows=Array.isArray(data.putawayLogs)?data.putawayLogs:[];
- const normalize=typeof normalizePutawayRecord==="function"?normalizePutawayRecord:null;
- const putRows=putawayRows(rows,normalize);
+ const putRows=putawayRows(rows);
  const dates=[...new Set(putRows.map(r=>r.date))].sort();
- const matching=putRows.some(r=>r.date>=start&&r.date<=end);
+ const selectedPutRows=putRows.filter(r=>r.date>=start&&r.date<=end);
+ const matchingCount=selectedPutRows.length;
  const roster=(Array.isArray(data.employees)?data.employees:[]).map(p=>typeof p==="string"?p:p?.name||p?.employeeName||p?.fullName||p?.worker||"");
- const t=totals(imported?.moves||[],putRows,start,end,{roster,manual:manualNames});
+ const selectedBinRows=(imported?.moves||[]).filter(r=>r.date>=start&&r.date<=end);
+ const t=totals(selectedBinRows,selectedPutRows,start,end,{roster,manual:manualNames});
  currentLinks=t.links;renderLinkControls();
- const ready=(historyState==="ready"||historyState==="idle")&&putRows.length>0;
+ const ready=historyState==="ready"||(historyState==="idle"&&putRows.length>0);
  const unavailable='<span aria-label="Putaway history not ready">—</span>';
  function value(n){return ready?String(n):unavailable}
  const all=t.people.reduce((a,p)=>({bin:a.bin+p.bin,put:a.put+p.put,overlap:a.overlap+p.overlap,total:a.total+p.total}),{bin:0,put:0,overlap:0,total:0});
@@ -157,8 +164,9 @@ function render(){
  let note=historyState==="loading"?"Loading saved putaway history…"
   :historyState==="error"?"Couldn’t refresh saved putaway history. Use Refresh Putaway History to retry."
   :!putRows.length?"No dated putaway history is loaded for this account. Check the History tab or refresh."
-  :!matching?"No saved putaway lines match "+start+(start===end?"":" to "+end)+". Available putaway dates: "+span+"."
-  :(imported?"Combined totals for the selected dates.":"Putaways only until you upload a bin-move report.");
+  :!matchingCount?"No saved putaway lines match "+start+(start===end?"":" to "+end)+". Available putaway dates: "+span+"."
+  :(imported?"Combined totals":"Putaways only")+" for "+start+(start===end?"":" to "+end)+" (Eastern time). "+matchingCount+" saved putaway line(s) in range before duplicate removal.";
+ if(historyState==="ready"&&!putRows.length)note="No dated putaway lines found for this account. Check History or refresh.";
  if(imported&&(end<imported.first||start>imported.last))note+=" The uploaded bin-move dates are outside this range.";
  if(ready&&t.matchedNames)note+=" Matched "+t.matchedNames+" short name(s) to full names.";
  if(ready&&t.duplicates)note+=" "+t.duplicates+" repeated source row(s) skipped.";
@@ -240,6 +248,7 @@ by("movementAliasSave").addEventListener("click",()=>{
 function onOpen(){render();if(panel.classList.contains("active")&&historyState==="idle")refresh()}
 by("movementLoad").addEventListener("click",load);
 by("movementRefresh").addEventListener("click",refresh);
+by("movementToday")?.addEventListener("click",()=>{manualDates=true;by("movementStart").value=by("movementEnd").value=day(new Date());render();refresh()});
 ["movementStart","movementEnd"].forEach(id=>by(id).addEventListener("change",()=>{manualDates=true;render()}));
 new MutationObserver(onOpen).observe(panel,{attributes:true,attributeFilter:["class"]});
 if(root.auth&&typeof root.auth.onAuthStateChanged==="function")root.auth.onAuthStateChanged(()=>setTimeout(onOpen,0));
