@@ -220,6 +220,7 @@
             <button type="button" class="nav-entry tab" data-tab="itemHistory">Item History</button>
             <a class="nav-entry" href="inventory-adjustments.html">Inventory Adjustments</a>
             <a class="nav-entry" href="bin-move-audit.html">Bin Move Audit</a>
+            <button type="button" class="nav-entry tab" data-tab="inventoryMovement">Bin Moves + Putaways</button>
             <a class="nav-entry" href="hold-batch-priorities.html">Hold Batch Priorities</a>
             <a class="nav-entry" href="replenishment-management.html?view=board">Aisle Board</a>
             <a class="nav-entry" href="replenishment-management.html?view=all">Replenishments</a>
@@ -482,6 +483,31 @@
               <tbody id="leaderboardTableBody"></tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+
+      <section id="inventoryMovementTab" class="tab-panel" aria-label="Bin Moves + Putaways">
+        <div class="card">
+          <div class="section-heading"><h2>Bin Moves + Putaways</h2></div>
+          <p class="hint">Upload an OH01 Bin Transfer Productivity Detail Excel report. Putaway lines come from your signed-in WarehouseOps history. The upload stays in this tab and doesn't change either source.</p>
+          <div class="controls" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+            <label style="min-width:0">Bin Transfer detail Excel file<br><input id="movementFile" type="file" accept=".xlsx,.xls" style="max-width:100%"></label>
+            <label>Report date (only for a single day with no dates in the file)<br><input id="movementFileDate" type="date"></label>
+            <button id="movementLoad" type="button">Load Bin Moves</button>
+          </div>
+          <p id="movementUploadStatus" role="status" aria-live="polite">Upload a bin-transfer detail report to get combined totals.</p>
+          <div class="controls" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+            <label>Start date<br><input id="movementStart" type="date"></label>
+            <label>End date<br><input id="movementEnd" type="date"></label>
+            <button id="movementRefresh" type="button">Refresh Putaway History</button>
+          </div>
+          <p id="movementStatus" role="status" aria-live="polite"></p>
+          <p class="hint">Counts are lines, not units. The same employee, work date, item, destination bin and quantity match across logs. Separate timed transfers still count. Use the same employee spelling in both sources.</p>
+          <div class="table-wrap" style="overflow-x:auto"><table style="width:100%;min-width:520px">
+            <thead><tr><th scope="col">Employee</th><th scope="col">Bin Moves</th><th scope="col">Putaways</th><th scope="col">Counted in Both</th><th scope="col">Combined Total</th></tr></thead>
+            <tbody id="movementRows"></tbody>
+          </table></div>
         </div>
       </section>
 
@@ -862,6 +888,7 @@
   <script src="camera-batch-putaway.js?v=20261120-5"></script>
 
   <script src="history-upgrade.js?v=20261211-item-history-time"></script>
+  <script src="inventory-movement-totals.js?v=20261218"></script>
   <script src="leaderboard-history-search.js?v=20261113-1"></script>
 <script src="responsive-ui.js?v=20261110-cycle-nav-fix"></script>
 <script>
