@@ -68,12 +68,41 @@ function putawayRows(logs,normalize){
  }
  return rows;
 }
-function totals(binRows,putRows,start,end){
+function buildNameLinks(binRows,putRows,options={}){
+ const full=new Map(),candidates=new Map();
+ const parts=name=>clean(name).split(" ");
+ function remember(name,transfer=false){
+  const words=parts(name),key=person(name);
+  if(words.length<2||words.at(-1).replace(/\./g,"").length<2)return;
+  if(transfer)full.set(key,clean(name));
+  const first=person(words[0]);
+  if(!candidates.has(first))candidates.set(first,new Set());
+  candidates.get(first).add(key);
+ }
+ for(const row of binRows)remember(row.name,true);
+ for(const row of putRows)remember(row.name);
+ for(const name of options.roster||[])remember(name);
+ const lookup=new Map();
+ for(const row of putRows){
+  const name=clean(row.name),key=person(name);
+  if(!key||parts(name).length!==1||lookup.has(key))continue;
+  const choices=candidates.get(key),maybe=choices?.size===1?[...choices][0]:null;
+  const specified=options.manual&&Object.hasOwn(options.manual,key);
+  const mapped=specified?person(options.manual[key]):maybe;
+  lookup.set(key,{name,target:full.get(mapped)||"",automatic:!specified});
+ }
+ return {lookup,full};
+}
+function totals(binRows,putRows,start,end,options={}){
+ const links=buildNameLinks(binRows,putRows,options);
+ const used=new Set();
  const groups=new Map(),people=new Map();let incomplete=0,duplicates=0;
  for(const [source,rows] of [["bin",binRows],["put",putRows]])for(const r of rows){
   if(r.date<start||r.date>end)continue;
-  const p=person(r.name);
-  if(!people.has(p))people.set(p,{name:r.name,bin:0,put:0,overlap:0,total:0});
+  const short=person(r.name),match=source==="put"?links.lookup.get(short)?.target:"";
+  if(match)used.add(short);
+  const p=person(match||r.name);
+  if(!people.has(p))people.set(p,{name:match||clean(r.name),bin:0,put:0,overlap:0,total:0});
   const complete=Boolean(part(r.item)&&part(r.bin)&&r.qty!==null);
   if(!complete){incomplete++;people.get(p)[source]++;continue}
   const key=JSON.stringify([p,r.date,part(r.item),part(r.bin),r.qty]);
@@ -87,14 +116,14 @@ function totals(binRows,putRows,start,end){
   row.bin+=bin.size;row.put+=put.size;row.overlap+=Math.min(bin.size,put.size);
  }
  for(const p of people.values())p.total=p.bin+p.put-p.overlap;
- return {people:[...people.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name)),incomplete,duplicates};
+ return {people:[...people.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name)),incomplete,duplicates,matchedNames:used.size,links};
 }
-const api={day,parseGrid,putawayRows,totals};
+const api={day,parseGrid,putawayRows,totals,buildNameLinks};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;
 if(!root.document)return;
 const doc=root.document,by=id=>doc.getElementById(id),panel=by("inventoryMovementTab");
 if(!panel)return;
-let imported=null,currentFile=null,busy=false,owner=null,manualDates=false,historyState="idle",generation=0;
+let imported=null,currentFile=null,busy=false,owner=null,manualDates=false,historyState="idle",generation=0,manualNames={},currentLinks=null;
 const app=()=>typeof state!=="undefined"?state:null;
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 by("movementStart").value=by("movementEnd").value=day(new Date());
@@ -102,7 +131,10 @@ function render(){
  const data=app(),uid=data?.user?.uid||null;
  if(owner!==uid){
   if(owner!==null){imported=null;currentFile=null;by("movementFile").value="";by("movementUploadStatus").textContent="Upload a bin-transfer detail report to get combined totals."}
-  owner=uid;historyState="idle";manualDates=false;generation++;
+  owner=uid;historyState="idle";manualDates=false;generation++;manualNames={};currentLinks=null;
+  for(const id of ["movementAliasName","movementAliasTarget"])by(id).innerHTML="";
+  by("movementAliasMessage").textContent="";
+  if(uid){try{const saved=JSON.parse(root.localStorage.getItem("warehouseops.inventory-movement-name-links.v1."+uid)||"{}");if(saved&&typeof saved==="object"&&!Array.isArray(saved))manualNames=saved}catch{}}
  }
  if(!uid)return;
  const start=by("movementStart").value,end=by("movementEnd").value;
@@ -113,7 +145,9 @@ function render(){
  const putRows=putawayRows(rows,normalize);
  const dates=[...new Set(putRows.map(r=>r.date))].sort();
  const matching=putRows.some(r=>r.date>=start&&r.date<=end);
- const t=totals(imported?.moves||[],putRows,start,end);
+ const roster=(Array.isArray(data.employees)?data.employees:[]).map(p=>typeof p==="string"?p:p?.name||p?.employeeName||p?.fullName||p?.worker||"");
+ const t=totals(imported?.moves||[],putRows,start,end,{roster,manual:manualNames});
+ currentLinks=t.links;renderLinkControls();
  const ready=(historyState==="ready"||historyState==="idle")&&putRows.length>0;
  const unavailable='<span aria-label="Putaway history not ready">—</span>';
  function value(n){return ready?String(n):unavailable}
@@ -126,6 +160,7 @@ function render(){
   :!matching?"No saved putaway lines match "+start+(start===end?"":" to "+end)+". Available putaway dates: "+span+"."
   :(imported?"Combined totals for the selected dates.":"Putaways only until you upload a bin-move report.");
  if(imported&&(end<imported.first||start>imported.last))note+=" The uploaded bin-move dates are outside this range.";
+ if(ready&&t.matchedNames)note+=" Matched "+t.matchedNames+" short name(s) to full names.";
  if(ready&&t.duplicates)note+=" "+t.duplicates+" repeated source row(s) skipped.";
  if(ready&&t.incomplete)note+=" "+t.incomplete+" putaway line(s) missing item/bin/quantity could not be checked for overlap.";
  by("movementStatus").textContent=note;
@@ -168,6 +203,40 @@ async function refresh(){
  }catch(e){if(token===generation)historyState="error"}
  finally{if(token===generation){by("movementRefresh").disabled=false;render()}}
 }
+function renderLinkControls(){
+ const section=by("movementAliasSection"),select=by("movementAliasName"),last=select.value;
+ section.hidden=!currentLinks?.full.size||!currentLinks.lookup.size;
+ if(section.hidden)return;
+ const aliases=[...currentLinks.lookup].sort((a,b)=>a[1].name.localeCompare(b[1].name));
+ select.innerHTML=aliases.map(([key,row])=>'<option value="'+esc(key)+'">'+esc(row.name)+'</option>').join("");
+ select.value=currentLinks.lookup.has(last)?last:aliases[0][0];
+ renderLinkTarget();
+}
+function renderLinkTarget(){
+ if(!currentLinks)return;
+ const key=by("movementAliasName").value,target=by("movementAliasTarget"),entry=currentLinks.lookup.get(key);
+ if(!entry)return;
+ const names=[...currentLinks.full].sort((a,b)=>a[1].localeCompare(b[1]));
+ target.innerHTML='<option value="">Automatic matching</option><option value="!separate">Keep separate</option>'+names.map(([id,name])=>'<option value="'+esc(id)+'">'+esc(name)+'</option>').join("");
+ const saved=Object.hasOwn(manualNames,key)?manualNames[key]:"";
+ if(saved&&saved!=="!separate"&&!currentLinks.full.has(saved)){
+  target.innerHTML+='<option value="'+esc(saved)+'">Saved match not in this upload</option>';
+ }
+ target.value=saved;
+ by("movementAliasMessage").textContent=entry.target?"Currently counted under "+entry.target+".":"Currently kept separate.";
+}
+by("movementAliasName").addEventListener("change",renderLinkTarget);
+by("movementAliasSave").addEventListener("click",()=>{
+ const source=by("movementAliasName").value,target=by("movementAliasTarget").value;
+ if(!owner||!currentLinks?.lookup.has(source)||target&&target!=="!separate"&&!currentLinks.full.has(target))return;
+ const next=new Map(Object.entries(manualNames));
+ if(target)next.set(source,target);else next.delete(source);
+ manualNames=Object.fromEntries(next);
+ let saved=true;
+ try{root.localStorage.setItem("warehouseops.inventory-movement-name-links.v1."+owner,JSON.stringify(manualNames))}catch{saved=false}
+ render();
+ by("movementAliasMessage").textContent+=(saved?" Saved in this browser.":" Applied for this tab only.");
+});
 function onOpen(){render();if(panel.classList.contains("active")&&historyState==="idle")refresh()}
 by("movementLoad").addEventListener("click",load);
 by("movementRefresh").addEventListener("click",refresh);
