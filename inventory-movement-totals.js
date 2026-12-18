@@ -48,16 +48,18 @@ function parseGrid(grid,confirmedDate=""){
  if(!moves.length)throw Error("No usable OH01 detail rows found. Check the warehouse, destination, item and quantity.");
  return {moves,skipped,other,siteMissing};
 }
-function putawayRows(logs){
+function putawayRows(logs,normalize){
  const rows=[];
- for(const group of logs||[]){
-  if(group.active===false)continue;
-  for(const l of group.lines||[]){
+ for(const raw of logs||[]){
+  if(raw.active===false)continue;
+  const group=normalize?normalize(raw):raw;
+  const records=Array.isArray(group.lines)&&group.lines.length?group.lines:(group.itemNumber||group.item||group.sku)?[group]:[];
+  for(const l of records){
    if(l.active===false)continue;
    const site=clean(l.branch||l.site||l.warehouse||group.branch||group.site||group.warehouse);
    if(site&&!isOH01(site))continue;
-   const date=day(l.workDate||l.submittedDate||group.workDate||group.date||group.submittedDate||l.submittedAt||group.createdAt);
-   const name=clean(l.employeeName||l.worker||group.employeeName||group.employee||group.worker), item=clean(l.itemNumber||l.item),bin=clean(l.location||l.binLocation), amount=qty(l.quantity??l.qty);
+   const date=[l.workDate,l.submittedDate,group.workDate,group.date,group.submittedDate,group.completedDate,l.completedDate,l.submittedAt,l.createdAt,group.submittedAt,group.createdAt].map(day).find(Boolean);
+   const name=clean(l.employeeName||l.worker||group.employeeName||group.employee||group.worker), item=clean(l.itemNumber||l.item||l.sku),bin=clean(l.binLocation||l.location||l.bin||l.slot), amount=qty(l.quantity??l.qty);
    if(!name||!date)continue;
    const submitted=l.submittedAt||group.submittedAt||group.createdAt||"";
    const stamp=submitted&&typeof submitted.toMillis==="function"?submitted.toMillis():submitted&&typeof submitted==="object"&&Number.isFinite(submitted.seconds)?submitted.seconds*1000+(submitted.nanoseconds||0)/1e6:clean(submitted);
@@ -92,22 +94,41 @@ if(typeof module!=="undefined"&&module.exports)module.exports=api;
 if(!root.document)return;
 const doc=root.document,by=id=>doc.getElementById(id),panel=by("inventoryMovementTab");
 if(!panel)return;
-let imported=null,currentFile=null,busy=false,owner=null;
+let imported=null,currentFile=null,busy=false,owner=null,manualDates=false,historyState="idle",generation=0;
 const app=()=>typeof state!=="undefined"?state:null;
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 by("movementStart").value=by("movementEnd").value=day(new Date());
 function render(){
  const data=app(),uid=data?.user?.uid||null;
- if(owner!==uid){if(owner!==null){imported=null;currentFile=null;by("movementFile").value="";by("movementUploadStatus").textContent="Upload a bin-transfer detail report to get combined totals."}owner=uid}
+ if(owner!==uid){
+  if(owner!==null){imported=null;currentFile=null;by("movementFile").value="";by("movementUploadStatus").textContent="Upload a bin-transfer detail report to get combined totals."}
+  owner=uid;historyState="idle";manualDates=false;generation++;
+ }
  if(!uid)return;
  const start=by("movementStart").value,end=by("movementEnd").value;
  const report=by("movementRows");
  if(!start||!end||end<start){report.innerHTML="";by("movementStatus").textContent="Choose a valid date range.";return}
  const rows=Array.isArray(data.putawayLogs)?data.putawayLogs:[];
- const t=totals(imported?.moves||[],putawayRows(rows),start,end);
+ const normalize=typeof normalizePutawayRecord==="function"?normalizePutawayRecord:null;
+ const putRows=putawayRows(rows,normalize);
+ const dates=[...new Set(putRows.map(r=>r.date))].sort();
+ const matching=putRows.some(r=>r.date>=start&&r.date<=end);
+ const t=totals(imported?.moves||[],putRows,start,end);
+ const ready=(historyState==="ready"||historyState==="idle")&&putRows.length>0;
+ const unavailable='<span aria-label="Putaway history not ready">—</span>';
+ function value(n){return ready?String(n):unavailable}
  const all=t.people.reduce((a,p)=>({bin:a.bin+p.bin,put:a.put+p.put,overlap:a.overlap+p.overlap,total:a.total+p.total}),{bin:0,put:0,overlap:0,total:0});
- report.innerHTML=t.people.length?t.people.map(p=>"<tr><td>"+esc(p.name)+"</td><td>"+p.bin+"</td><td>"+p.put+"</td><td>"+p.overlap+"</td><td><strong>"+p.total+"</strong></td></tr>").join("")+"<tr><th scope='row'>Team total</th><td>"+all.bin+"</td><td>"+all.put+"</td><td>"+all.overlap+"</td><td><strong>"+all.total+"</strong></td></tr>":"<tr><td colspan='5'>No matching records for these dates.</td></tr>";
- by("movementStatus").textContent=(imported?"Combined totals":"Putaways only until you upload a report")+". Based on the saved putaway history currently loaded. "+(t.duplicates?t.duplicates+" repeated source row(s) skipped. ":"")+(t.incomplete?t.incomplete+" putaway line(s) missing item/bin/quantity could not be checked for overlap.":"");
+ report.innerHTML=t.people.length?t.people.map(p=>"<tr><td>"+esc(p.name)+"</td><td>"+p.bin+"</td><td>"+value(p.put)+"</td><td>"+value(p.overlap)+"</td><td><strong>"+value(p.total)+"</strong></td></tr>").join("")+"<tr><th scope='row'>Team total</th><td>"+all.bin+"</td><td>"+value(all.put)+"</td><td>"+value(all.overlap)+"</td><td><strong>"+value(all.total)+"</strong></td></tr>":"<tr><td colspan='5'>"+(historyState==="loading"?"Loading putaway history…":"No matching records for these dates.")+"</td></tr>";
+ const span=dates.length?(dates[0]===dates.at(-1)?dates[0]:dates[0]+" to "+dates.at(-1)):"";
+ let note=historyState==="loading"?"Loading saved putaway history…"
+  :historyState==="error"?"Couldn’t refresh saved putaway history. Use Refresh Putaway History to retry."
+  :!putRows.length?"No dated putaway history is loaded for this account. Check the History tab or refresh."
+  :!matching?"No saved putaway lines match "+start+(start===end?"":" to "+end)+". Available putaway dates: "+span+"."
+  :(imported?"Combined totals for the selected dates.":"Putaways only until you upload a bin-move report.");
+ if(imported&&(end<imported.first||start>imported.last))note+=" The uploaded bin-move dates are outside this range.";
+ if(ready&&t.duplicates)note+=" "+t.duplicates+" repeated source row(s) skipped.";
+ if(ready&&t.incomplete)note+=" "+t.incomplete+" putaway line(s) missing item/bin/quantity could not be checked for overlap.";
+ by("movementStatus").textContent=note;
 }
 async function load(){
  if(busy||!app()?.user)return;
@@ -127,16 +148,31 @@ async function load(){
   if(app()?.user?.uid!==uid)return;
   currentFile=file;imported=result;
   const dates=result.moves.map(r=>r.date).sort();
-  by("movementStart").value=dates[0];by("movementEnd").value=dates.at(-1);
-  status.textContent="Loaded "+result.moves.length+" OH01 detail rows from "+file.name+". "+(result.other?result.other+" other-warehouse row(s) ignored. ":"")+(result.skipped?result.skipped+" incomplete row(s) skipped. ":"")+(result.siteMissing?"Rows without a warehouse label are treated as OH01.":"");
+  result.first=dates[0];result.last=dates.at(-1);
+  if(!manualDates){by("movementStart").value=result.first;by("movementEnd").value=result.last;}
+  status.textContent="Loaded "+result.moves.length+" OH01 detail rows from "+file.name+" ("+result.first+(result.first===result.last?"":" to "+result.last)+"). "+(result.other?result.other+" other-warehouse row(s) ignored. ":"")+(result.skipped?result.skipped+" incomplete row(s) skipped. ":"")+(result.siteMissing?"Rows without a warehouse label are treated as OH01.":"");
   render();
  }catch(e){status.textContent=e.message+(imported?" The previous report is still displayed.":"")}
  finally{busy=false;by("movementLoad").disabled=false}
 }
+async function refresh(){
+ render();
+ if(!owner||historyState==="loading")return;
+ const token=generation;
+ if(app()?.isDemoMode){historyState="ready";render();return}
+ historyState="loading";by("movementRefresh").disabled=true;render();
+ try{
+  if(typeof loadCollection!=="function")throw Error("History loader unavailable.");
+  await loadCollection("putAwayLogs","putawayLogs");
+  if(token===generation)historyState="ready";
+ }catch(e){if(token===generation)historyState="error"}
+ finally{if(token===generation){by("movementRefresh").disabled=false;render()}}
+}
+function onOpen(){render();if(panel.classList.contains("active")&&historyState==="idle")refresh()}
 by("movementLoad").addEventListener("click",load);
-by("movementRefresh").addEventListener("click",async()=>{if(app()?.user&&typeof loadHistory==="function")await loadHistory();render()});
-["movementStart","movementEnd"].forEach(id=>by(id).addEventListener("change",render));
-new MutationObserver(render).observe(panel,{attributes:true,attributeFilter:["class"]});
-if(root.auth&&typeof root.auth.onAuthStateChanged==="function")root.auth.onAuthStateChanged(()=>setTimeout(render,0));
-render();
+by("movementRefresh").addEventListener("click",refresh);
+["movementStart","movementEnd"].forEach(id=>by(id).addEventListener("change",()=>{manualDates=true;render()}));
+new MutationObserver(onOpen).observe(panel,{attributes:true,attributeFilter:["class"]});
+if(root.auth&&typeof root.auth.onAuthStateChanged==="function")root.auth.onAuthStateChanged(()=>setTimeout(onOpen,0));
+onOpen();
 })(typeof window!=="undefined"?window:{});
