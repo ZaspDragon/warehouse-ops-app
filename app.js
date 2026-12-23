@@ -117,7 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
 function setTodayDefaults() {
   const today = todayValue();
 
-  ["putDate", "cycleDate", "pickDate", "cycleTimerDate", "creationDate", "varianceDate", "holdDate", "riskDate"].forEach((id) => {
+  ["putDate", "cycleDate", "pickDate", "cycleTimerDate", "creationDate", "varianceDate", "holdDate", "riskDate", "putawayLogStartFilter", "putawayLogEndFilter"].forEach((id) => {
     if ($(id)) $(id).value = today;
   });
 }
@@ -397,6 +397,8 @@ function wireEvents() {
   $("closePutawayDailyModalBtn")?.addEventListener("click", closePutawayDailyModal);
   $("applyPutawayLogFiltersBtn")?.addEventListener("click", renderPutawayLogs);
   $("clearPutawayLogFiltersBtn")?.addEventListener("click", clearPutawayLogFilters);
+  $("todayPutawayLogsBtn")?.addEventListener("click", showTodayPutawayLogs);
+  $("refreshPutawayLogsBtn")?.addEventListener("click", refreshPutawayLogs);
 
   document.querySelectorAll(".exportBtn").forEach((btn) => {
     btn.addEventListener("click", () => exportCsv(btn.dataset.export));
@@ -506,7 +508,10 @@ function switchTab(tab) {
   const panel = $(`${tab}Tab`);
   if (panel) panel.classList.add("active");
 
-  if (tab === "putaway") restorePutawayDraft();
+  if (tab === "putaway") {
+    restorePutawayDraft();
+    renderPutawayLogs();
+  }
   if (tab === "history") loadHistory();
   if (tab === "itemHistory") renderItemHistory();
   if (tab === "leaderboard") renderLeaderboard();
@@ -3426,6 +3431,29 @@ function filterPutawayGroups(groups = []) {
   });
 }
 
+function showTodayPutawayLogs() {
+  const today = todayValue();
+  if ($("putawayLogStartFilter")) $("putawayLogStartFilter").value = today;
+  if ($("putawayLogEndFilter")) $("putawayLogEndFilter").value = today;
+  renderPutawayLogs();
+}
+
+async function refreshPutawayLogs() {
+  const button = $("refreshPutawayLogsBtn");
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    if (!state.isDemoMode && state.user) await loadCollection(COLLECTIONS.putaway, "putawayLogs");
+    renderPutawayLogs();
+    renderLeaderboard();
+  } catch (err) {
+    console.error("Putaway refresh failed:", err);
+    if ($("putawayLogStatus")) $("putawayLogStatus").textContent = "Refresh failed: " + (err.message || String(err));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function clearPutawayLogFilters() {
   if ($("putawayLogEmployeeFilter")) $("putawayLogEmployeeFilter").value = "";
   if ($("putawayLogStartFilter")) $("putawayLogStartFilter").value = "";
@@ -3451,19 +3479,21 @@ function renderLogs() {
 
 function putawayBatchTimeSummary(group = {}) {
   // One submission is one saved record; keep its time separate from the daily total.
-  const batches = (group.sourceRecords || [])
-    .map(record => {
-      const activeLines = (record.lines || []).filter(line => line.active !== false);
-      if (!activeLines.length) return null;
-      const savedAt = activeLines[0]?.submittedAt || record.submittedAt || record.createdAt;
-      const date = parseDateValue(savedAt);
-      const time = date && !Number.isNaN(date.getTime())
-        ? (date.getTime() > Date.now() ? "Future timestamp — review: " : "") + PUTAWAY_ET_BATCH_FORMAT.format(date)
-        : "Time unavailable";
-      return { time, count: activeLines.length, sortAt: date ? date.getTime() : 0 };
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.sortAt - a.sortAt);
+  const bySubmission = new Map();
+  for (const line of group.lines || []) {
+    const stamp = line.submittedAt;
+    const date = parseDateValue(stamp);
+    const valid = date && !Number.isNaN(date.getTime());
+    const key = String(line.sourceRecordId || "") + "|" + (valid ? date.getTime() : String(line.submittedTime || ""));
+    const batch = bySubmission.get(key) || {
+      time: valid ? (date.getTime() > Date.now() ? "Future timestamp — review: " : "") + PUTAWAY_ET_BATCH_FORMAT.format(date)
+        : (line.submittedTime ? String(line.submittedTime) + " (saved time)" : "Time unavailable"),
+      count: 0, sortAt: valid ? date.getTime() : 0
+    };
+    batch.count++;
+    bySubmission.set(key, batch);
+  }
+  const batches = [...bySubmission.values()].sort((a, b) => b.sortAt - a.sortAt);
   return batches.map(batch =>
     `<div>${escapeHtml(batch.time)} — ${batch.count} putaway${batch.count === 1 ? "" : "s"}</div>`
   ).join("");
@@ -3477,9 +3507,12 @@ function renderPutawayLogs() {
 
   state.putawayDailyGroups = buildPutawayDailyGroups();
   const visibleGroups = filterPutawayGroups(state.putawayDailyGroups);
+  const count = visibleGroups.reduce((total, group) => total + group.totalLines, 0);
+  const status = $("putawayLogStatus");
+  if (status) status.textContent = `${count.toLocaleString()} saved putaway line${count === 1 ? "" : "s"} for the selected dates. Submission times are shown in Eastern time.`;
 
   if (!visibleGroups.length) {
-    body.insertAdjacentHTML("beforeend", `<tr><td colspan="7">No putaway records found for this filter.</td></tr>`);
+    body.insertAdjacentHTML("beforeend", `<tr><td colspan="7">No saved putaways for this date range. Use Refresh History to check for new records.</td></tr>`);
     return;
   }
 
