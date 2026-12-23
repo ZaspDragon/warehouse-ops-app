@@ -44,11 +44,12 @@
     const groupMap = new Map();
 
     (records || []).forEach((record) => {
+      if (record.active === false) return;
       const normalized = normalizePutawayRecord(record);
-      const activeLines = (normalized.lines || []).filter((line) => line.active !== false);
 
-      activeLines.forEach((line, lineIndex) => {
-        const lineWorkDate = editablePutawayDate(line) || normalized.workDate;
+      (normalized.lines || []).forEach((line, lineIndex) => {
+        if (line.active === false) return;
+        const lineWorkDate = resolvePutawayDate(line);
         const employeeName = normalizeEmployeeName(line.employeeName || line.worker || normalized.employeeName);
         const putawayNumber = String(line.putawayNumber || line.sheetNumber || normalized.putawayNumber || normalized.sheetNumber || "").trim();
         const key = [
