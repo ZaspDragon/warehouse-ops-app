@@ -1,5 +1,11 @@
 const $ = (id) => document.getElementById(id);
 
+// Intl formatter construction is expensive on mobile, especially over thousands of history lines.
+const PUTAWAY_ET_DATE_FORMAT = new Intl.DateTimeFormat("en-CA", {timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
+const PUTAWAY_ET_TIME_FORMAT = new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const PUTAWAY_ET_SHORT_TIME_FORMAT = new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York",hour:"numeric",minute:"2-digit"});
+const PUTAWAY_ET_BATCH_FORMAT = new Intl.DateTimeFormat("en-US", {month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/New_York"});
+
 const DEMO_STORAGE_KEY = "warehouseOpsDemoStateV1";
 const TIMER_STORAGE_KEY = "warehouseOpsReceivingTimerV1";
 const SETTINGS_STORAGE_KEY = "warehouseOpsSettingsV1";
@@ -133,7 +139,7 @@ function localDateKey(value) {
 
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return "";
-    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(value).map(p => [p.type,p.value]));
+    const parts = Object.fromEntries(PUTAWAY_ET_DATE_FORMAT.formatToParts(value).map(p => [p.type,p.value]));
     return `${parts.year}-${parts.month}-${parts.day}`;
   }
 
@@ -195,6 +201,7 @@ function isPutawayDraftField(target) {
 function debouncedSavePutawayDraft() {
   window.clearTimeout(state.putawayAutosaveTimer);
   state.putawayAutosaveTimer = window.setTimeout(() => {
+    state.putawayAutosaveTimer = null;
     savePutawayDraft({ statusMessage: "Auto-saved just now" });
   }, PUTAWAY_AUTOSAVE_DELAY_MS);
 }
@@ -406,7 +413,7 @@ function wireEvents() {
   document.addEventListener("input", (e) => {
     if (isPutawayDraftField(e.target)) {
       if (e.target.closest("#putawayBody")) updatePutawayStats();
-      savePutawayDraft({ statusMessage: "Auto-saved just now" });
+      debouncedSavePutawayDraft();
     }
     if (e.target.closest("#cycleBody")) updateCycleStats();
     if (e.target.id === "cycleWorker" && $("cycleTimerEmployee")) $("cycleTimerEmployee").value = e.target.value;
@@ -428,7 +435,7 @@ function wireEvents() {
     if (e.target.id === "cycleDate" && $("cycleTimerDate")) $("cycleTimerDate").value = e.target.value;
     if (isPutawayDraftField(e.target)) {
       updatePutawayStats();
-      savePutawayDraft({ statusMessage: "All changes saved" });
+      flushPutawayDraftSave({ statusMessage: "All changes saved" });
     }
     if (e.target.id === "putawayLogEmployeeFilter" || e.target.id === "putawayLogStartFilter" || e.target.id === "putawayLogEndFilter") {
       renderPutawayLogs();
@@ -2283,7 +2290,7 @@ function parseDateValue(value) {
 function formatSubmittedTime(value) {
   const date = parseDateValue(value);
   if (!date || Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("en-US", { timeZone:"America/New_York", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return PUTAWAY_ET_TIME_FORMAT.format(date);
 }
 
 function putawayDailyDocId(branchId, employeeName, workDate, putawayNumber = "") {
@@ -3232,6 +3239,9 @@ function formatLeaderboardValue(key, value) {
 }
 
 function renderLeaderboard() {
+  // Hidden reports are refreshed when opened, not during putaway entry.
+  const panel = $("leaderboardTab");
+  if (panel && !panel.classList.contains("active")) return;
   const body = $("leaderboardTableBody");
   const head = $("leaderboardTableHead");
   if (!body || !head) return;
@@ -3448,7 +3458,7 @@ function putawayBatchTimeSummary(group = {}) {
       const savedAt = activeLines[0]?.submittedAt || record.submittedAt || record.createdAt;
       const date = parseDateValue(savedAt);
       const time = date && !Number.isNaN(date.getTime())
-        ? (date.getTime() > Date.now() ? "Future timestamp — review: " : "") + date.toLocaleString("en-US", { month:"short", day:"numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })
+        ? (date.getTime() > Date.now() ? "Future timestamp — review: " : "") + PUTAWAY_ET_BATCH_FORMAT.format(date)
         : "Time unavailable";
       return { time, count: activeLines.length, sortAt: date ? date.getTime() : 0 };
     })
@@ -3626,7 +3636,7 @@ function buildItemHistoryRows() {
 function formatItemHistoryTimeET(value) {
   if (!value || (typeof value === "string" && !/T\d{2}:\d{2}|\s\d{1,2}:\d{2}/.test(value))) return "";
   const date = typeof value.toDate === "function" ? value.toDate() : new Date(value);
-  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York",hour:"numeric",minute:"2-digit"}).format(date) : "";
+  return Number.isFinite(date.getTime()) ? PUTAWAY_ET_SHORT_TIME_FORMAT.format(date) : "";
 }
 
 function renderItemHistory() {
