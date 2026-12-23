@@ -120,7 +120,7 @@ function todayValue() {
   return localDateKey(new Date());
 }
 
-function localDateKey(value = new Date()) {
+function localDateKey(value) {
   if (!value) return "";
 
   if (typeof value === "object" && typeof value.toDate === "function") {
@@ -133,10 +133,8 @@ function localDateKey(value = new Date()) {
 
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return "";
-    const year = value.getFullYear();
-    const month = String(value.getMonth() + 1).padStart(2, "0");
-    const day = String(value.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(value).map(p => [p.type,p.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
   }
 
   const text = String(value).trim();
@@ -2283,9 +2281,9 @@ function parseDateValue(value) {
 }
 
 function formatSubmittedTime(value) {
-  const date = parseDateValue(value) || new Date();
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const date = parseDateValue(value);
+  if (!date || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("en-US", { timeZone:"America/New_York", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 function putawayDailyDocId(branchId, employeeName, workDate, putawayNumber = "") {
@@ -2325,16 +2323,26 @@ function isPermissionDeniedError(err) {
   return code.includes("permission-denied") || message.includes("permission") || message.includes("insufficient permissions");
 }
 
+// Resolve original per-line submission before inherited daily dates.
+// Missing fields must NEVER become today's date. Future timestamps need review.
+function putawayOriginalStamp(line = {}, record = {}) {
+  return line.submittedAt || line.createdAt || line.timestamp || record.submittedAt || record.createdAt || "";
+}
+function resolvePutawayDate(line = {}, record = {}) {
+  const stamp = putawayOriginalStamp(line, record);
+  const timestamp = parseDateValue(stamp);
+  if (timestamp && timestamp.getTime() > Date.now()) return "";
+  const date = [
+    line.submittedAt, line.createdAt, line.timestamp,
+    line.workDate, line.completedDate, line.date, line.submittedDate,
+    record.submittedAt, record.createdAt, record.workDate, record.completedDate, record.date, record.submittedDate
+  ].map(normalizeLeaderboardDate).find(Boolean) || "";
+  return date && date <= todayValue() ? date : "";
+}
 function normalizePutawayLine(line = {}, index = 0, record = {}) {
-  const submittedAt = line.submittedAt || line.createdAt || record.submittedAt || record.createdAt || "";
-  const workDate =
-    normalizeLeaderboardDate(line.workDate) ||
-    normalizeLeaderboardDate(line.submittedDate) ||
-    normalizeLeaderboardDate(record.workDate) ||
-    normalizeLeaderboardDate(record.date) ||
-    normalizeLeaderboardDate(record.submittedDate) ||
-    normalizeLeaderboardDate(submittedAt) ||
-    "";
+  const submittedAt = putawayOriginalStamp(line, record);
+  const workDate = resolvePutawayDate(line, record);
+
   const employeeName = normalizeEmployeeName(line.employeeName || line.worker || record.employeeName || record.worker || record.employee);
   const branchId = line.branchId || record.branchId || record.tenantKey || currentBranchId();
   return {
@@ -2347,7 +2355,7 @@ function normalizePutawayLine(line = {}, index = 0, record = {}) {
     submittedDate: workDate,
     workDate,
     submittedAt,
-    submittedTime: line.submittedTime || formatSubmittedTime(submittedAt),
+    submittedTime: formatSubmittedTime(submittedAt) || line.submittedTime || "",
     branchId,
     tenantKey: line.tenantKey || record.tenantKey || branchId,
     companyId: line.companyId || record.companyId || "warehouse-ops",
@@ -2417,12 +2425,8 @@ function putawayRecordTotals(lines) {
 }
 
 function normalizePutawayLineForSave(line, index) {
-  const submittedAt = line.submittedAt || new Date().toISOString();
-  const submittedDate =
-    normalizeLeaderboardDate(line.submittedDate) ||
-    normalizeLeaderboardDate(line.workDate) ||
-    normalizeLeaderboardDate(submittedAt) ||
-    todayValue();
+  const submittedAt = line.submittedAt || "";
+  const submittedDate = resolvePutawayDate(line);
   const employeeName = normalizeEmployeeName(line.employeeName || line.worker);
   const branchId = line.branchId || currentBranchId();
   return {
@@ -2874,15 +2878,7 @@ function getRecordsByDateRange(records, startDate, endDate, options = {}) {
 }
 
 function getPutawayLineDate(line, record) {
-  return (
-    normalizeLeaderboardDate(line?.workDate) ||
-    normalizeLeaderboardDate(line?.submittedDate) ||
-    normalizeLeaderboardDate(line?.completedDate) ||
-    normalizeLeaderboardDate(line?.date) ||
-    normalizeLeaderboardDate(line?.submittedAt) ||
-    normalizeLeaderboardDate(line?.createdAt) ||
-    getRecordDate(record)
-  );
+  return resolvePutawayDate(line, record);
 }
 
 function getPutawayRecordsByDateRange(records, startDate, endDate, options = {}) {
@@ -3330,51 +3326,38 @@ function exportLeaderboardCsv() {
 
 function buildPutawayDailyGroups(records = state.putawayLogs) {
   const groupMap = new Map();
-
-  (records || []).forEach((record) => {
+  (records || []).forEach(record => {
+    if (record.active === false) return;
     const normalized = normalizePutawayRecord(record);
-    const key = [
-      normalized.branchId || currentBranchId(),
-      normalizeEmployeeName(normalized.employeeName).toLowerCase(),
-      normalized.workDate,
-      String(normalized.putawayNumber || normalized.sheetNumber || "").toLowerCase()
-    ].join("|");
-    const group = groupMap.get(key) || {
-      key,
-      branchId: normalized.branchId || currentBranchId(),
-      employeeName: normalized.employeeName,
-      putawayNumber: normalized.putawayNumber || normalized.sheetNumber || "",
-      sheetNumber: normalized.sheetNumber || normalized.putawayNumber || "",
-      status: normalized.status || "Completed",
-      workDate: normalized.workDate,
-      sourceRecords: [],
-      lines: [],
-      createdAt: normalized.createdAt,
-      updatedAt: normalized.updatedAt
-    };
-
-    group.sourceRecords.push(normalized);
+    const portions = new Map();
     normalized.lines.forEach((line, lineIndex) => {
       if (line.active === false) return;
-      group.lines.push({
-        ...line,
-        sourceRecordId: normalized.id,
-        sourceLineIndex: lineIndex
-      });
+      const date = line.workDate || "";
+      const worker = line.employeeName || normalized.employeeName;
+      const key = [normalized.branchId || currentBranchId(),
+        normalizeEmployeeName(worker).toLowerCase(), date,
+        String(normalized.putawayNumber || normalized.sheetNumber || "").toLowerCase()].join("|");
+      const group = groupMap.get(key) || {
+        key, branchId: normalized.branchId || currentBranchId(), employeeName: worker,
+        putawayNumber: normalized.putawayNumber || "", sheetNumber: normalized.sheetNumber || "",
+        status: normalized.status || "Completed", workDate: date,
+        sourceRecords: [], lines: [], createdAt: normalized.createdAt, updatedAt: normalized.updatedAt
+      };
+      const entry = {...line, sourceRecordId: normalized.id, sourceLineIndex: lineIndex};
+      group.lines.push(entry);
+      groupMap.set(key, group);
+      if (!portions.has(key)) portions.set(key, []);
+      portions.get(key).push(entry);
     });
-    group.createdAt = [group.createdAt, normalized.createdAt].filter(Boolean).sort()[0] || group.createdAt;
-    group.updatedAt = [group.updatedAt, normalized.updatedAt, normalized.submittedAt].filter(Boolean).sort().pop() || group.updatedAt;
-    groupMap.set(key, group);
+    portions.forEach((lines, key) => {
+      groupMap.get(key).sourceRecords.push({...normalized, lines});
+    });
   });
-
-  return [...groupMap.values()]
-    .map((group) => ({
-      ...group,
-      lines: sortPutawayLinesBySubmittedAt(group.lines),
-      totalLines: group.lines.length,
-      totalQty: group.lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0)
-    }))
-    .sort((a, b) => String(b.workDate || b.updatedAt || "").localeCompare(String(a.workDate || a.updatedAt || "")));
+  return [...groupMap.values()].map(group => ({
+    ...group, lines: sortPutawayLinesBySubmittedAt(group.lines),
+    totalLines: group.lines.length,
+    totalQty: group.lines.reduce((sum,line) => sum + Number(line.quantity || 0), 0)
+  })).sort((a,b) => String(b.workDate).localeCompare(String(a.workDate)));
 }
 
 function putawayLineTimestamp(line = {}) {
@@ -3462,10 +3445,10 @@ function putawayBatchTimeSummary(group = {}) {
     .map(record => {
       const activeLines = (record.lines || []).filter(line => line.active !== false);
       if (!activeLines.length) return null;
-      const savedAt = record.submittedAt || record.createdAt || activeLines[0]?.submittedAt;
+      const savedAt = activeLines[0]?.submittedAt || record.submittedAt || record.createdAt;
       const date = parseDateValue(savedAt);
       const time = date && !Number.isNaN(date.getTime())
-        ? date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })
+        ? (date.getTime() > Date.now() ? "Future timestamp — review: " : "") + date.toLocaleString("en-US", { month:"short", day:"numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })
         : "Time unavailable";
       return { time, count: activeLines.length, sortAt: date ? date.getTime() : 0 };
     })
@@ -3496,7 +3479,7 @@ function renderPutawayLogs() {
       "beforeend",
       `
       <tr>
-        <td>${escapeHtml(group.workDate || "")}</td>
+        <td>${escapeHtml(group.workDate || "Date needs review")}</td>
         <td>${putawayBatchTimeSummary(group)}</td>
         <td>${escapeHtml(group.employeeName || "")}</td>
         <td>${group.totalLines || 0}</td>
@@ -4030,8 +4013,8 @@ function renderPutawayDailyModalLines(group, mode) {
         <td>${valueCell("item", line.itemNumber)}</td>
         <td>${valueCell("qty", line.quantity, "number")}</td>
         <td>${valueCell("bin", line.binLocation)}</td>
-        <td>${escapeHtml(formatDateTime(line.submittedAt))}</td>
-        <td>${escapeHtml(line.submittedTime || formatSubmittedTime(line.submittedAt))}</td>
+        <td>${escapeHtml(parseDateValue(line.submittedAt)?.toLocaleString("en-US",{timeZone:"America/New_York"}) || "Time unavailable")}</td>
+        <td>${escapeHtml(formatSubmittedTime(line.submittedAt) || line.submittedTime || "Time unavailable")}</td>
         <td>
           <span class="${line.possibleDowntime ? "gap-badge alert" : "gap-badge"}">${escapeHtml(formatGapMinutes(line.gapMinutes))}</span>
           ${line.possibleDowntime ? `<span class="downtime-label">Possible downtime</span>` : ""}

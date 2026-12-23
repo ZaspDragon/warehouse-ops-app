@@ -63,8 +63,10 @@ function putawayRows(logs){
    // Daily production is when the line was actually submitted in Ohio.
    // Never let a parent date override a line's timestamp or own date.
    const date=[l.submittedAt,l.createdAt,l.timestamp,l.workDate,l.submittedDate,l.completedDate,l.date,
-    group.createdAt,group.workDate,group.date,group.completedDate,group.submittedDate,group.submittedAt].map(day).find(Boolean);
-   if(!date)continue;
+    group.submittedAt,group.createdAt,group.workDate,group.completedDate,group.date,group.submittedDate].map(day).find(Boolean);
+   const submittedValue=l.submittedAt||l.createdAt||l.timestamp||group.submittedAt||group.createdAt;
+   const instant=submittedValue&&typeof submittedValue.toDate==="function"?submittedValue.toDate():submittedValue&&typeof submittedValue==="object"&&Number.isFinite(submittedValue.seconds)?new Date(submittedValue.seconds*1000):new Date(submittedValue||"");
+   if(!date||date>day(new Date())||(Number.isFinite(instant.getTime())&&instant.getTime()>Date.now()))continue;
    const name=clean(l.employeeName||l.worker||l.employee||group.employeeName||group.employee||group.worker)||"Unknown";
    const item=clean(l.itemNumber||l.item||l.sku),bin=clean(l.binLocation||l.location||l.bin||l.slot),amount=qty(l.quantity??l.qty);
    const submitted=l.submittedAt||l.createdAt||l.timestamp||group.submittedAt||group.createdAt||"";

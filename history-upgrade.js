@@ -43,13 +43,13 @@
     return localDateKey(new Date());
   }
 
-  function localDateKey(value = new Date()) {
+  function localDateKey(value) {
     if (!value) return "";
     if (typeof value === "object" && typeof value.toDate === "function") return localDateKey(value.toDate());
     if (typeof value === "object" && Number.isFinite(value.seconds)) return localDateKey(new Date(value.seconds * 1000));
     if (value instanceof Date) {
       if (Number.isNaN(value.getTime())) return "";
-      return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+      return window.localDateKey(value);
     }
     const text = String(value).trim();
     if (!text) return "";
@@ -76,17 +76,17 @@
   function addTenantFields(collectionName, doc) {
     const base = { ...(doc || {}), ...tenantFields() };
     if (collectionName === "putAwayLogs") {
-      const submittedAt = base.submittedAt || nowIso();
+      const submittedAt = base.submittedAt || base.createdAt || "";
       return {
         ...base,
         worker: String(base.worker || "").trim(),
         putawayNumber: String(base.putawayNumber || base.sheetNumber || "").trim(),
         sheetNumber: String(base.sheetNumber || base.putawayNumber || "").trim(),
         status: base.status || "Completed",
-        workDate: base.workDate || base.date || todayDate(),
+        workDate: base.workDate || base.date || localDateKey(submittedAt) || "",
         submittedAt,
-        submittedDate: localDateKey(submittedAt),
-        submittedTime: base.submittedTime || timeOfDay()
+        submittedDate: base.submittedDate || localDateKey(submittedAt) || "",
+        submittedTime: window.formatSubmittedTime(submittedAt) || base.submittedTime || ""
       };
     }
     if (collectionName === "employees") {
@@ -330,7 +330,7 @@
         if (line.active === false) return;
         const employee = String(line.employeeName || line.worker || group.employeeName || group.worker || "").trim();
         if (!employee.toLocaleLowerCase().includes(term)) return;
-        const date = localDateKey(line.workDate || line.submittedDate || line.submittedAt || group.workDate || group.date || group.createdAt);
+        const date = window.getPutawayLineDate(line, group);
         if (!date) return;
         const key = date + "|" + employee.toLocaleLowerCase();
         const entry = byDay.get(key) || { date, employee, lines: 0, quantity: 0, items: new Map() };
@@ -420,7 +420,7 @@
   function itemHistoryRows() {
     const app = appState();
     const activityRows = (app?.activityLogs || []).map((log) => ({
-      date: localDateKey(log.date || log.workDate || log.submittedDate || log.createdAt),
+      date: normalizeProcessValue(log.type || log.process) === "putaway" ? window.getPutawayLineDate(log, {}) : localDateKey(log.date || log.workDate || log.submittedDate || log.createdAt),
       process: processLabel(log.type || log.process),
       worker: log.employee || log.employeeName || log.worker || "",
       item: log.item || log.itemNumber || "",
@@ -434,8 +434,9 @@
     const putawayRows = [];
     (app?.putawayLogs || []).forEach((session) => {
       (session.lines || []).forEach((line) => {
+        if (line.active === false) return;
         putawayRows.push({
-          date: localDateKey(line.workDate || line.submittedDate || session.workDate || session.date || session.submittedDate || line.submittedAt || session.createdAt),
+          date: window.getPutawayLineDate(line, session),
           process: "Put Away",
           worker: line.employeeName || session.employeeName || session.worker || "",
           item: line.item || line.itemNumber || "",
@@ -468,11 +469,11 @@
     // Use the exact deduplicated, filtered rows rendered in Item History.
     // Count each Put Away item row as one line, not one unit, and never write history.
     const putaways = (rows || []).filter(row =>
-      normalizeProcessValue(row.process) === "putaway");
+      normalizeProcessValue(row.process) === "putaway" && row.date);
     const byDay = new Map();
     let totalQty = 0;
     putaways.forEach(row => {
-      const date = localDateKey(row.date || row.createdAt) || "Date unavailable";
+      const date = (normalizeProcessValue(row.process) === 'putaway' ? localDateKey(row.date) : localDateKey(row.date || row.createdAt)) || "Date unavailable";
       const quantity = Number(row.qty);
       const safeQuantity = Number.isFinite(quantity) ? quantity : 0;
       totalQty += safeQuantity;
@@ -517,7 +518,7 @@
       entry.lines++;
       const qty = Number(row.qty);
       if (Number.isFinite(qty)) entry.units += qty;
-      const date = localDateKey(row.date || row.createdAt);
+      const date = (normalizeProcessValue(row.process) === 'putaway' ? localDateKey(row.date) : localDateKey(row.date || row.createdAt));
       if (date) entry.days.add(date);
     }
     const sorted = [...groups.values()].sort((a,b) => b.lines-a.lines || a.name.localeCompare(b.name));
@@ -558,7 +559,7 @@
       const start = document.getElementById("itemHistoryStart")?.value || "";
       const end = document.getElementById("itemHistoryEnd")?.value || "";
       app.itemHistoryRows = itemHistoryRows().filter((row) => {
-        const date = localDateKey(row.date || row.createdAt);
+        const date = (normalizeProcessValue(row.process) === 'putaway' ? localDateKey(row.date) : localDateKey(row.date || row.createdAt));
         if (item && !String(row.item || "").toLowerCase().includes(item)) return false;
         if (worker && !String(row.worker || "").toLowerCase().includes(worker)) return false;
         if (process && normalizeProcessValue(row.process) !== normalizeProcessValue(process)) return false;
@@ -569,9 +570,9 @@
       app.itemHistoryRows = app.itemHistoryRows.map(row => ({ ...row, timeET: itemHistoryTime(row.createdAt) }));
       renderItemHistoryPutawaySummary(app.itemHistoryRows, {worker, start, end, item});
       renderEmployeeHistoryTotals(itemHistoryRows().filter(row => {
-        const date = localDateKey(row.date || row.createdAt);
+        const date = (normalizeProcessValue(row.process) === 'putaway' ? localDateKey(row.date) : localDateKey(row.date || row.createdAt));
         return (!start || (date && date >= start)) && (!end || (date && date <= end))
-          && normalizeProcessValue(row.process) === "putaway";
+          && normalizeProcessValue(row.process) === "putaway" && Boolean(date);
       }), start, end);
       body.innerHTML = "";
       if (!app.itemHistoryRows.length) {
@@ -580,7 +581,7 @@
       }
       app.itemHistoryRows.forEach((row) => {
         body.insertAdjacentHTML("beforeend", `<tr>
-          <td>${escapeHtml(localDateKey(row.date || row.createdAt))}</td>
+          <td>${escapeHtml((normalizeProcessValue(row.process) === 'putaway' ? localDateKey(row.date) : localDateKey(row.date || row.createdAt)))}</td>
           <td>${escapeHtml(itemHistoryTime(row.createdAt) || "—")}</td>
           <td>${escapeHtml(row.process || "")}</td>
           <td>${escapeHtml(row.worker || "")}</td>
@@ -625,7 +626,7 @@
       const encodedKey = group.key ? encodeURIComponent(group.key) : "";
       return (group.lines || []).map((line) => ({
         encodedKey,
-        workDate: localDateKey(line.workDate || line.submittedDate || group.workDate || group.date || group.completedDate || line.submittedAt || group.createdAt),
+        workDate: window.getPutawayLineDate(line, group),
         employeeName: line.employeeName || group.employeeName || group.worker || "",
         putawayNumber: line.putawayNumber || line.sheetNumber || group.putawayNumber || group.sheetNumber || "",
         itemNumber: line.itemNumber || line.item || "",
