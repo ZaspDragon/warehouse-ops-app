@@ -369,11 +369,11 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" id="dailyPutawayLogCard" aria-labelledby="dailyPutawayLogHeading">
           <div class="section-heading">
             <div>
-              <h3>Recent Put Away Logs</h3>
-              <p class="hint">Filter saved putaway by worker and completed date.</p>
+              <h3 id="dailyPutawayLogHeading">Daily Putaway History</h3>
+              <p class="hint">Defaults to today. See each saved submission time (Eastern), employee, putaway lines and quantity.</p>
             </div>
             <button class="exportBtn" data-export="putaway">Export CSV</button>
           </div>
@@ -390,16 +390,19 @@
             </label>
             <div class="actions filter-actions">
               <button id="applyPutawayLogFiltersBtn" class="primary" type="button">Apply</button>
-              <button id="clearPutawayLogFiltersBtn" type="button">Clear</button>
+              <button id="todayPutawayLogsBtn" type="button">Today</button>
+              <button id="clearPutawayLogFiltersBtn" type="button">All Dates</button>
+              <button id="refreshPutawayLogsBtn" type="button">Refresh History</button>
             </div>
           </div>
 
+          <p id="putawayLogStatus" class="hint" aria-live="polite">Loading saved putaways…</p>
           <div class="table-wrap small">
             <table>
               <thead>
                 <tr>
                   <th>Completed Date</th>
-                  <th>Last Submitted (ET)</th>
+                  <th>Submission Times (ET)</th>
                   <th>Worker</th>
                   <th>Lines</th>
                   <th>Total Qty</th>
@@ -407,7 +410,7 @@
                   <th>Actions</th>
                 </tr>
               </thead>
-              <tbody id="putawayLogBody"></tbody>
+              <tbody id="putawayLogBody"><tr><td colspan="7">Loading saved putaways…</td></tr></tbody>
             </table>
           </div>
         </div>
@@ -893,7 +896,7 @@
   });
 })();
 </script>
-<script src="app.js?v=20261223-entry-speed"></script>
+<script src="app.js?v=20261223-daily-log"></script>
   <script src="putaway-audit.js?v=20261214-nav"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script src="camera-batch-putaway.js?v=20261120-5"></script>
@@ -901,7 +904,7 @@
   <script src="history-upgrade.js?v=20261223-entry-speed"></script>
   <script src="inventory-movement-totals.js?v=20261223-putaway-dates"></script>
   <script src="leaderboard-history-search.js?v=20261113-1"></script>
-<script src="responsive-ui.js?v=20261110-cycle-nav-fix"></script>
+<script src="responsive-ui.js?v=20261223-daily-log"></script>
 <script>
 document.getElementById("cycleProductionNavBtn")?.addEventListener("click", function(event) {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
