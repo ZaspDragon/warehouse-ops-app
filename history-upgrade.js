@@ -1,5 +1,6 @@
 (function () {
   const RETIRED_TABS = ["cycle", "cycleProduction", "picking"];
+  const ITEM_HISTORY_ET_TIME_FORMAT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
   const RETIRED_COLLECTIONS = new Set(["cycleCountSessions", "orderPickingSessions"]);
   const TENANT_COLLECTIONS = new Set(["employees", "putAwayLogs", "activityLogs"]);
   const COLLECTION_NAMES = {
@@ -283,6 +284,8 @@
 
   function patchHistoryToPutawayOnly() {
     window.renderHistory = function putawayOnlyHistory() {
+      const panel = document.getElementById("historyTab");
+      if (panel && !panel.classList.contains("active")) return;
       document.getElementById("cycleHistoryPanel")?.remove();
       document.getElementById("pickingHistoryPanel")?.remove();
       document.querySelectorAll('.history-tab[data-history-tab="cycle"], .history-tab[data-history-tab="picking"]').forEach((el) => el.remove());
@@ -545,11 +548,13 @@
     if (typeof value === "string" && !/T\d{2}:\d{2}|\s\d{1,2}:\d{2}/.test(value)) return "";
     const date = typeof value.toDate === "function" ? value.toDate() : new Date(value);
     if (!Number.isFinite(date.getTime())) return "";
-    return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(date);
+    return ITEM_HISTORY_ET_TIME_FORMAT.format(date);
   }
 
   function patchItemHistory() {
     window.renderItemHistory = function safeRenderItemHistory() {
+      const panel = document.getElementById("itemHistoryTab");
+      if (panel && !panel.classList.contains("active")) return;
       const body = document.getElementById("itemHistoryBody");
       const app = appState();
       if (!body || !app) return;
@@ -558,7 +563,8 @@
       const process = String(document.getElementById("itemHistoryProcess")?.value || "");
       const start = document.getElementById("itemHistoryStart")?.value || "";
       const end = document.getElementById("itemHistoryEnd")?.value || "";
-      app.itemHistoryRows = itemHistoryRows().filter((row) => {
+      const allRows = itemHistoryRows();
+      app.itemHistoryRows = allRows.filter((row) => {
         const date = (normalizeProcessValue(row.process) === 'putaway' ? localDateKey(row.date) : localDateKey(row.date || row.createdAt));
         if (item && !String(row.item || "").toLowerCase().includes(item)) return false;
         if (worker && !String(row.worker || "").toLowerCase().includes(worker)) return false;
@@ -569,7 +575,7 @@
       });
       app.itemHistoryRows = app.itemHistoryRows.map(row => ({ ...row, timeET: itemHistoryTime(row.createdAt) }));
       renderItemHistoryPutawaySummary(app.itemHistoryRows, {worker, start, end, item});
-      renderEmployeeHistoryTotals(itemHistoryRows().filter(row => {
+      renderEmployeeHistoryTotals(allRows.filter(row => {
         const date = (normalizeProcessValue(row.process) === 'putaway' ? localDateKey(row.date) : localDateKey(row.date || row.createdAt));
         return (!start || (date && date >= start)) && (!end || (date && date <= end))
           && normalizeProcessValue(row.process) === "putaway" && Boolean(date);
@@ -582,7 +588,7 @@
       app.itemHistoryRows.forEach((row) => {
         body.insertAdjacentHTML("beforeend", `<tr>
           <td>${escapeHtml((normalizeProcessValue(row.process) === 'putaway' ? localDateKey(row.date) : localDateKey(row.date || row.createdAt)))}</td>
-          <td>${escapeHtml(itemHistoryTime(row.createdAt) || "—")}</td>
+          <td>${escapeHtml(row.timeET || "—")}</td>
           <td>${escapeHtml(row.process || "")}</td>
           <td>${escapeHtml(row.worker || "")}</td>
           <td>${escapeHtml(row.item || "")}</td>
